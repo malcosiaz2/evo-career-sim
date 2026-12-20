@@ -1,15 +1,19 @@
-export type GameTitle = 'THO' | 'SF6' | 'T8' | 'GGST';
+export interface HiddenOnesCharacter {
+  en: string;
+  zh: string;
+}
 
-export type Archetype = 'Rushdown' | 'Footsies' | 'Zoner' | 'Grappler' | 'Mixup';
+export interface RegionOption {
+  name: string;
+  flag: string;
+  code: string;
+}
 
-export type TacticalStance = 'balanced' | 'rushdown' | 'footsies' | 'defense' | 'adapt';
-
-export interface PlayerStats {
-  neutral: number;
-  execution: number;
-  defense: number;
-  clutch: number;
-  adaptation: number;
+export interface RoundDetail {
+  round: number;
+  myChar: string;
+  oppChar: string;
+  won: boolean;
 }
 
 export interface ProPlayer {
@@ -19,11 +23,9 @@ export interface ProPlayer {
   country: string;
   flag: string;
   team: string;
-  game: GameTitle;
-  mains: string[];
-  archetype: Archetype;
-  seedRating: number;
-  stats: PlayerStats;
+  teamChars: [string, string, string];
+  rating: number;
+  points: number;
   liquipediaNote: string;
   evoHistory: string;
   isUser?: boolean;
@@ -37,7 +39,6 @@ export interface BracketMatch {
   shortLabel: string;
   side: BracketSide;
   roundIndex: number;
-  bestOf: 3 | 5;
   p1Id: string | null;
   p2Id: string | null;
   p1Score: number;
@@ -49,13 +50,15 @@ export interface BracketMatch {
   nextLoseMatchId: string | null;
   nextLoseSlot: 'p1' | 'p2' | null;
   status: 'pending' | 'ready' | 'completed' | 'skipped';
-  log?: string[];
+  rounds?: RoundDetail[];
+  source?: 'ranked-ocr' | 'manual' | 'ai-sim';
+  note?: string;
 }
 
 export interface TournamentEvent {
   id: string;
   name: string;
-  tier: 'Major' | 'Premier' | 'EVO';
+  tier: 'Regional' | 'Premier' | 'Major' | 'EVO';
   location: string;
   prizePool: number;
   entrantsCount: number;
@@ -66,25 +69,61 @@ export interface CareerRecord {
   eventId: string;
   eventName: string;
   seasonYear: number;
-  game: GameTitle;
   placement: number;
   placementLabel: string;
   prizeWon: number;
   pointsEarned: number;
+  wins: number;
+  losses: number;
   notableWins: string[];
   eliminatedBy: string | null;
+  championTag: string;
+}
+
+export interface RankedMatchEntry {
+  id: string;
+  timestamp: string;
+  eventName: string;
+  seasonYear: number;
+  roundName: string;
+  opponentId: string;
+  opponentTag: string;
+  opponentFlag: string;
+  opponentInGameName?: string;
+  userScore: number;
+  oppScore: number;
+  won: boolean;
+  source: 'ranked-ocr' | 'manual';
+  rounds?: RoundDetail[];
+  note?: string;
+}
+
+export interface ActiveTournament {
+  eventIndex: number;
+  seasonYear: number;
+  seededPlayers: ProPlayer[];
+  matches: BracketMatch[];
+  lastUserResult?: {
+    roundName: string;
+    oppTag: string;
+    userScore: number;
+    oppScore: number;
+    won: boolean;
+    rounds?: RoundDetail[];
+    source: 'ranked-ocr' | 'manual';
+  };
 }
 
 export interface CareerState {
   userPlayer: ProPlayer;
   seasonYear: number;
   eventIndex: number;
-  cash: number;
   proPoints: number;
-  stamina: number;
-  hype: number;
-  sponsors: string[];
+  totalWins: number;
+  totalLosses: number;
   history: CareerRecord[];
+  matchLog: RankedMatchEntry[];
   headToHead: Record<string, { wins: number; losses: number }>;
   customPlayers: ProPlayer[];
+  activeTournament: ActiveTournament | null;
 }

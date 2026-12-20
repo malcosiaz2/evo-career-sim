@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CareerState, ProPlayer } from '@/types/fgc';
-import CharacterCreator from '@/components/CharacterCreator';
 import CareerDashboard from '@/components/CareerDashboard';
+import PlayerSetup from '@/components/PlayerSetup';
+import { CareerState, ProPlayer } from '@/types/fgc';
 
-const STORAGE_KEY = 'evo_career_sim_v1';
+// New v2 storage key so old bloated SF6/training saves don't clash
+const STORAGE_KEY = 'hidden_ones_career_v2';
 
 export default function Home() {
   const [career, setCareer] = useState<CareerState | null>(null);
@@ -38,14 +39,14 @@ export default function Home() {
       userPlayer: player,
       seasonYear: 2026,
       eventIndex: 0,
-      cash: 1000,
       proPoints: 0,
-      stamina: 100,
-      hype: 15,
-      sponsors: [],
+      totalWins: 0,
+      totalLosses: 0,
       history: [],
+      matchLog: [],
       headToHead: {},
       customPlayers: [],
+      activeTournament: null,
     };
     updateCareer(initialCareer);
   };
@@ -62,13 +63,13 @@ export default function Home() {
   if (!hydrated) {
     return (
       <div className="min-h-screen bg-[#090b10] flex items-center justify-center text-slate-400 text-sm">
-        Loading EVO Career Simulator...
+        Loading The Hidden Ones Career...
       </div>
     );
   }
 
   if (!career) {
-    return <CharacterCreator onCreate={handleCreatePlayer} />;
+    return <PlayerSetup onSave={handleCreatePlayer} />;
   }
 
   return (

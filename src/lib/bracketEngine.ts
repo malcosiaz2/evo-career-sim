@@ -1,13 +1,11 @@
 import {
-  Archetype,
   BracketMatch,
-  GameTitle,
   ProPlayer,
-  TacticalStance,
+  RoundDetail,
   TournamentEvent,
 } from '@/types/fgc';
 
-// Standard 16-seed bracket order: 1v16, 8v9, 5v12, 4v13, 3v14, 6v11, 7v10, 2v15
+// Standard 16-seed order: 1v16, 8v9, 5v12, 4v13, 3v14, 6v11, 7v10, 2v15
 const SEED_PAIRINGS: [number, number][] = [
   [0, 15],
   [7, 8],
@@ -19,37 +17,26 @@ const SEED_PAIRINGS: [number, number][] = [
   [1, 14],
 ];
 
-export function getPlayerOverall(player: ProPlayer): number {
-  const { neutral, execution, defense, clutch, adaptation } = player.stats;
-  return Math.round((neutral + execution + defense + clutch + adaptation) / 5);
-}
-
 export function generateDoubleElimBracket(
   pros: ProPlayer[],
   userPlayer: ProPlayer,
   userProPoints: number
 ): { matches: BracketMatch[]; seededPlayers: ProPlayer[] } {
-  // Take top 15 pros by seedRating, sort descending
+  // Take top 15 pros sorted by rating + points
   const sortedPros = [...pros]
-    .sort((a, b) => b.seedRating - a.seedRating)
+    .sort((a, b) => b.points - a.points || b.rating - a.rating)
     .slice(0, 15);
 
-  // User's seedRating is derived from their overall + proPoints bonus
-  const userOverall = getPlayerOverall(userPlayer);
-  const userSeedScore = userOverall + Math.min(12, Math.floor(userProPoints / 120));
   const slottedUser: ProPlayer = {
     ...userPlayer,
-    seedRating: userSeedScore,
+    points: userProPoints,
     isUser: true,
   };
 
-  // Combine and sort all 16 players by seedRating (user gets slotted naturally!)
+  // Slot user strictly by Pro Tour Points so winning ranked-based tournaments improves your seed!
   const seededPlayers = [...sortedPros, slottedUser].sort(
-    (a, b) => b.seedRating - a.seedRating
+    (a, b) => b.points - a.points || b.rating - a.rating
   );
-
-  // The Hidden Ones is 3v3 Character Elimination (first to defeat all 3 opponent characters)
-  const earlyBestOf: 3 | 5 = userPlayer.game === 'THO' ? 5 : 3;
 
   const matches: BracketMatch[] = [];
 
@@ -60,11 +47,10 @@ export function generateDoubleElimBracket(
     const nextLoseIdx = Math.floor(i / 2) + 1;
     matches.push({
       id: `W1-${i + 1}`,
-      roundName: 'Winners Round 1',
+      roundName: 'Winners R1',
       shortLabel: 'WR1',
       side: 'winners',
       roundIndex: 1,
-      bestOf: earlyBestOf,
       p1Id: seededPlayers[s1].id,
       p2Id: seededPlayers[s2].id,
       p1Score: 0,
@@ -79,17 +65,16 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 2. Winners Quarterfinals (Top 12 -> Top 8) - 4 matches
+  // 2. Winners Quarterfinals - 4 matches
   const w2LoseTargets = ['L2-4', 'L2-3', 'L2-2', 'L2-1'];
   for (let i = 0; i < 4; i++) {
     const nextWinIdx = Math.floor(i / 2) + 1;
     matches.push({
       id: `W2-${i + 1}`,
-      roundName: 'Winners Quarterfinals',
+      roundName: 'Winners QF',
       shortLabel: 'WQF',
       side: 'winners',
       roundIndex: 2,
-      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -104,16 +89,15 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 3. Winners Semifinals (Top 8) - 2 matches (FT3 / bestOf 5)
+  // 3. Winners Semifinals - 2 matches
   const w3LoseTargets = ['L4-2', 'L4-1'];
   for (let i = 0; i < 2; i++) {
     matches.push({
       id: `W3-${i + 1}`,
-      roundName: 'Winners Semifinals',
+      roundName: 'Winners SF',
       shortLabel: 'WSF',
       side: 'winners',
       roundIndex: 3,
-      bestOf: 5,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -128,14 +112,13 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 4. Winners Finals - 1 match (FT3)
+  // 4. Winners Finals - 1 match
   matches.push({
     id: 'W4-1',
     roundName: 'Winners Finals',
     shortLabel: 'WF',
     side: 'winners',
     roundIndex: 4,
-    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -153,11 +136,10 @@ export function generateDoubleElimBracket(
   for (let i = 0; i < 4; i++) {
     matches.push({
       id: `L1-${i + 1}`,
-      roundName: 'Losers Round 1',
+      roundName: 'Losers R1',
       shortLabel: 'LR1',
       side: 'losers',
       roundIndex: 1,
-      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -177,11 +159,10 @@ export function generateDoubleElimBracket(
     const nextWinIdx = Math.floor(i / 2) + 1;
     matches.push({
       id: `L2-${i + 1}`,
-      roundName: 'Losers Round 2',
+      roundName: 'Losers R2',
       shortLabel: 'LR2',
       side: 'losers',
       roundIndex: 2,
-      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -196,15 +177,14 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 7. Losers Round 3 (Top 8 Qualifier) - 2 matches
+  // 7. Losers Top 8 Qualifier - 2 matches
   for (let i = 0; i < 2; i++) {
     matches.push({
       id: `L3-${i + 1}`,
-      roundName: 'Losers Top 8 Qualifier',
+      roundName: 'Losers R3',
       shortLabel: 'LR3',
       side: 'losers',
       roundIndex: 3,
-      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -219,15 +199,14 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 8. Losers Quarterfinals (Top 8) - 2 matches (FT3)
+  // 8. Losers Quarterfinals - 2 matches
   for (let i = 0; i < 2; i++) {
     matches.push({
       id: `L4-${i + 1}`,
-      roundName: 'Losers Quarterfinals',
+      roundName: 'Losers QF',
       shortLabel: 'LQF',
       side: 'losers',
       roundIndex: 4,
-      bestOf: 5,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -242,14 +221,13 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 9. Losers Semifinals - 1 match (FT3)
+  // 9. Losers Semifinals - 1 match
   matches.push({
     id: 'L5-1',
-    roundName: 'Losers Semifinals',
+    roundName: 'Losers SF',
     shortLabel: 'LSF',
     side: 'losers',
     roundIndex: 5,
-    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -263,14 +241,13 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 10. Losers Finals - 1 match (FT3)
+  // 10. Losers Finals - 1 match
   matches.push({
     id: 'L6-1',
     roundName: 'Losers Finals',
     shortLabel: 'LF',
     side: 'losers',
     roundIndex: 6,
-    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -284,14 +261,13 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 11. Grand Finals - 1 match (FT3)
+  // 11. Grand Finals - 1 match
   matches.push({
     id: 'GF-1',
     roundName: 'Grand Finals',
     shortLabel: 'GF',
     side: 'grand',
     roundIndex: 1,
-    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -305,14 +281,13 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 12. Grand Finals Reset - 1 match (FT3, skipped if Winners side wins GF-1)
+  // 12. Grand Finals Reset - 1 match (skipped if Winners side wins GF-1)
   matches.push({
     id: 'GF-2',
     roundName: 'Grand Finals Reset',
     shortLabel: 'GFR',
     side: 'grand',
     roundIndex: 2,
-    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -335,7 +310,11 @@ export function advanceBracket(
   winnerId: string,
   p1Score: number,
   p2Score: number,
-  log?: string[]
+  extra?: {
+    rounds?: RoundDetail[];
+    source?: 'ranked-ocr' | 'manual' | 'ai-sim';
+    note?: string;
+  }
 ): BracketMatch[] {
   const next = matches.map((m) => ({ ...m }));
   const current = next.find((m) => m.id === matchId);
@@ -347,16 +326,16 @@ export function advanceBracket(
   current.p1Score = p1Score;
   current.p2Score = p2Score;
   current.status = 'completed';
-  current.log = log;
+  current.rounds = extra?.rounds;
+  current.source = extra?.source;
+  current.note = extra?.note;
 
-  // Special handling for Grand Finals: if p1 (Winners side) wins, skip GF-2!
   if (current.id === 'GF-1') {
     const resetMatch = next.find((m) => m.id === 'GF-2');
     if (resetMatch) {
       if (winnerId === current.p1Id) {
         resetMatch.status = 'skipped';
       } else {
-        // Bracket Reset! Losers side won GF-1
         resetMatch.p1Id = current.p1Id;
         resetMatch.p2Id = current.p2Id;
         resetMatch.status = 'ready';
@@ -365,7 +344,6 @@ export function advanceBracket(
     return next;
   }
 
-  // Advance winner
   if (current.nextWinMatchId && current.nextWinSlot) {
     const targetWin = next.find((m) => m.id === current.nextWinMatchId);
     if (targetWin) {
@@ -377,7 +355,6 @@ export function advanceBracket(
     }
   }
 
-  // Drop loser to Losers Bracket
   if (current.nextLoseMatchId && current.nextLoseSlot) {
     const targetLose = next.find((m) => m.id === current.nextLoseMatchId);
     if (targetLose) {
@@ -425,126 +402,81 @@ export function getTournamentChampionId(matches: BracketMatch[]): string | null 
   return null;
 }
 
-function getArchetypeEdge(a: Archetype, b: Archetype): number {
-  const edges: Record<Archetype, Archetype> = {
-    Rushdown: 'Zoner',
-    Zoner: 'Grappler',
-    Grappler: 'Mixup',
-    Mixup: 'Footsies',
-    Footsies: 'Rushdown',
-  };
-  if (edges[a] === b) return 2.5;
-  if (edges[b] === a) return -2.5;
-  return 0;
-}
-
-function getStanceBonus(
-  stance: TacticalStance,
-  opponentArchetype: Archetype
-): number {
-  if (stance === 'balanced') return 0;
-  if (stance === 'rushdown') {
-    return opponentArchetype === 'Zoner' ? 4.5 : opponentArchetype === 'Footsies' ? -2 : 1.5;
-  }
-  if (stance === 'footsies') {
-    return opponentArchetype === 'Rushdown' ? 4.5 : opponentArchetype === 'Mixup' ? -1.5 : 1.5;
-  }
-  if (stance === 'defense') {
-    return opponentArchetype === 'Mixup' || opponentArchetype === 'Rushdown' ? 4 : -1;
-  }
-  if (stance === 'adapt') {
-    return 3.5;
-  }
-  return 0;
-}
-
-export function simulateGameRound(
-  p1: ProPlayer,
-  p2: ProPlayer,
-  gameNumber: number,
-  gameTitle: GameTitle,
-  p1Stance: TacticalStance = 'balanced',
-  p2Stance: TacticalStance = 'balanced',
-  p1AdaptStack = 0
-): { winnerId: string; commentary: string[] } {
-  const p1Base =
-    getPlayerOverall(p1) +
-    getArchetypeEdge(p1.archetype, p2.archetype) +
-    getStanceBonus(p1Stance, p2.archetype) +
-    p1AdaptStack * (p1.stats.adaptation / 35);
-
-  const p2Base =
-    getPlayerOverall(p2) +
-    getArchetypeEdge(p2.archetype, p1.archetype) +
-    getStanceBonus(p2Stance, p1.archetype);
-
-  // Add realistic FGC upset variance
-  const p1Roll = p1Base + (Math.random() * 18 - 9);
-  const p2Roll = p2Base + (Math.random() * 18 - 9);
-
-  const p1Wins = p1Roll >= p2Roll;
-  const winner = p1Wins ? p1 : p2;
-  const loser = p1Wins ? p2 : p1;
-  const margin = Math.abs(p1Roll - p2Roll);
-
-  const mechanic =
-    gameTitle === 'THO'
-      ? 'Qi Burst counter-hit into Outcast Ultimate'
-      : gameTitle === 'SF6'
-      ? 'Drive Rush confirm into Level 3 Super'
-      : gameTitle === 'T8'
-      ? 'Heat Dash wall-carry combo'
-      : 'Red Roman Cancel wallbreak';
-
-  const neutralCall =
-    margin < 3
-      ? `Last-pixel scramble! ${winner.tag} clutches the final round with a razor-sharp whiff punish.`
-      : margin < 8
-      ? `${winner.tag} (${winner.mains[0]}) downloads ${loser.tag}'s timing and lands a ${mechanic}.`
-      : `Dominant game by ${winner.tag}! ${loser.tag} gets locked in the corner with relentless pressure.`;
-
-  const commentary = [
-    `Game ${gameNumber}: ${p1.tag} (${p1.mains[0]}) vs ${p2.tag} (${p2.mains[0]})`,
-    neutralCall,
-  ];
-
-  return {
-    winnerId: winner.id,
-    commentary,
-  };
-}
-
-export function simulateFullMatch(
+/**
+ * Simulates a 3v3 Hidden Ones AI vs AI elimination match (KOF-style:
+ * winner stays on stage, defeated character is replaced by the next character in order).
+ */
+export function simulate3v3AIMatch(
   match: BracketMatch,
-  playersMap: Record<string, ProPlayer>,
-  gameTitle: GameTitle
-): { winnerId: string; p1Score: number; p2Score: number; log: string[] } {
+  playersMap: Record<string, ProPlayer>
+): { winnerId: string; p1Score: number; p2Score: number; rounds: RoundDetail[] } {
   const p1 = match.p1Id ? playersMap[match.p1Id] : null;
   const p2 = match.p2Id ? playersMap[match.p2Id] : null;
   if (!p1 || !p2) {
     throw new Error(`Cannot simulate match ${match.id} without both players`);
   }
 
-  const targetWins = match.bestOf === 5 ? 3 : 2;
-  let p1Score = 0;
-  let p2Score = 0;
-  let gameNum = 1;
-  const log: string[] = [];
+  let p1Idx = 0; // eliminated count for p1 (opponent's score)
+  let p2Idx = 0; // eliminated count for p2 (p1's score)
+  const rounds: RoundDetail[] = [];
 
-  while (p1Score < targetWins && p2Score < targetWins) {
-    const res = simulateGameRound(p1, p2, gameNum, gameTitle);
-    if (res.winnerId === p1.id) p1Score++;
-    else p2Score++;
-    log.push(...res.commentary);
-    gameNum++;
+  while (p1Idx < 3 && p2Idx < 3) {
+    const p1Roll = p1.rating + (Math.random() * 14 - 7);
+    const p2Roll = p2.rating + (Math.random() * 14 - 7);
+    const p1Won = p1Roll >= p2Roll;
+
+    rounds.push({
+      round: rounds.length + 1,
+      myChar: p1.teamChars[p1Idx],
+      oppChar: p2.teamChars[p2Idx],
+      won: p1Won,
+    });
+
+    if (p1Won) {
+      p2Idx++;
+    } else {
+      p1Idx++;
+    }
   }
 
+  const p1Score = p2Idx;
+  const p2Score = p1Idx;
   return {
-    winnerId: p1Score >= targetWins ? p1.id : p2.id,
+    winnerId: p1Score === 3 ? p1.id : p2.id,
     p1Score,
     p2Score,
-    log,
+    rounds,
   };
+}
+
+/**
+ * Auto-simulates all other AI matches until the user's next fixture is ready
+ * (or the entire tournament finishes if the user was eliminated).
+ */
+export function autoAdvanceOthers(
+  matches: BracketMatch[],
+  playersMap: Record<string, ProPlayer>,
+  userId: string
+): BracketMatch[] {
+  let current = matches;
+  let guard = 0;
+  while (guard < 50) {
+    guard++;
+    const nextUser = findNextUserMatch(current, userId);
+    if (nextUser && nextUser.status === 'ready') break;
+    if (isTournamentComplete(current)) break;
+
+    const readyAI = current.find(
+      (m) => m.status === 'ready' && m.p1Id !== userId && m.p2Id !== userId
+    );
+    if (!readyAI) break;
+    const res = simulate3v3AIMatch(readyAI, playersMap);
+    current = advanceBracket(current, readyAI.id, res.winnerId, res.p1Score, res.p2Score, {
+      rounds: res.rounds,
+      source: 'ai-sim',
+    });
+  }
+  return current;
 }
 
 export function getUserPlacement(
@@ -553,7 +485,7 @@ export function getUserPlacement(
 ): { placement: number; label: string; eliminatedBy: string | null } {
   const championId = getTournamentChampionId(matches);
   if (championId === userId) {
-    return { placement: 1, label: '1st (EVO Champion)', eliminatedBy: null };
+    return { placement: 1, label: '1st (Champion)', eliminatedBy: null };
   }
 
   const gf2 = matches.find((m) => m.id === 'GF-2');
@@ -566,7 +498,7 @@ export function getUserPlacement(
     return { placement: 2, label: '2nd', eliminatedBy: gf1.winnerId };
   }
 
-  const eliminationRounds: { ids: string[]; placement: number; label: string }[] = [
+  const tiers: { ids: string[]; placement: number; label: string }[] = [
     { ids: ['L6-1'], placement: 3, label: '3rd' },
     { ids: ['L5-1'], placement: 4, label: '4th' },
     { ids: ['L4-1', 'L4-2'], placement: 5, label: '5th–6th' },
@@ -575,7 +507,7 @@ export function getUserPlacement(
     { ids: ['L1-1', 'L1-2', 'L1-3', 'L1-4'], placement: 13, label: '13th–16th' },
   ];
 
-  for (const tier of eliminationRounds) {
+  for (const tier of tiers) {
     for (const id of tier.ids) {
       const m = matches.find((x) => x.id === id);
       if (m && m.status === 'completed' && m.loserId === userId) {
@@ -606,21 +538,18 @@ export function calculatePayoutAndPoints(
     13: 0,
   };
   const basePoints: Record<number, number> = {
-    1: 1000,
-    2: 650,
-    3: 450,
-    4: 320,
-    5: 200,
-    7: 120,
-    9: 60,
-    13: 25,
+    1: 800,
+    2: 520,
+    3: 360,
+    4: 260,
+    5: 170,
+    7: 100,
+    9: 50,
+    13: 20,
   };
 
-  const share = prizeShare[placement] ?? 0;
-  const pts = basePoints[placement] ?? 20;
-
   return {
-    prize: Math.round(event.prizePool * share),
-    points: Math.round(pts * event.pointsMultiplier),
+    prize: Math.round(event.prizePool * (prizeShare[placement] ?? 0)),
+    points: Math.round((basePoints[placement] ?? 15) * event.pointsMultiplier),
   };
 }

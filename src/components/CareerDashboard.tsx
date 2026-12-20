@@ -2,44 +2,33 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BracketMatch,
-  CareerRecord,
-  CareerState,
-  PlayerStats,
-  ProPlayer,
-} from '@/types/fgc';
-import {
-  GAME_META,
-  LIQUIPEDIA_PLAYERS,
+  LIQUIPEDIA_PROS,
   SEASON_EVENTS,
-} from '@/data/liquipediaPlayers';
+  formatCharLabel,
+} from '@/data/hiddenOnesData';
 import {
+  autoAdvanceOthers,
   advanceBracket,
   calculatePayoutAndPoints,
   findNextUserMatch,
   generateDoubleElimBracket,
-  getPlayerOverall,
+  getTournamentChampionId,
   getUserPlacement,
-  isTournamentComplete,
-  simulateFullMatch,
 } from '@/lib/bracketEngine';
-import BracketView from './BracketView';
-import MatchSimulatorModal from './MatchSimulatorModal';
-import LiquipediaRosterModal from './LiquipediaRosterModal';
 import {
-  Award,
-  Calendar,
-  Coins,
-  Dumbbell,
-  Flame,
-  RotateCcw,
-  Shield,
-  Sparkles,
-  Swords,
-  Trophy,
-  Users,
-  Zap,
-} from 'lucide-react';
+  ActiveTournament,
+  BracketMatch,
+  CareerRecord,
+  CareerState,
+  ProPlayer,
+  RankedMatchEntry,
+  RoundDetail,
+} from '@/types/fgc';
+import BracketView from './BracketView';
+import LiquipediaRosterModal from './LiquipediaRosterModal';
+import PlayerSetup from './PlayerSetup';
+import ReportMatchModal from './ReportMatchModal';
+import { Edit3, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
 
 interface CareerDashboardProps {
   career: CareerState;
@@ -47,219 +36,160 @@ interface CareerDashboardProps {
   onResetCareer: () => void;
 }
 
-const SPONSOR_TIERS = [
-  { name: 'Local Arcade', minPoints: 100, bonus: 1500, desc: 'Covers local travel & entry fees' },
-  { name: 'Arcade Stick Co.', minPoints: 450, bonus: 4000, desc: 'Custom controller & apparel deal' },
-  { name: 'Red Bull FGC', minPoints: 1100, bonus: 10000, desc: 'Premier energy & bootcamp support' },
-  { name: 'Global Esports Org', minPoints: 2200, bonus: 25000, desc: 'Full-time pro salary & EVO flights' },
-];
-
 export default function CareerDashboard({
   career,
   onUpdateCareer,
   onResetCareer,
 }: CareerDashboardProps) {
-  const [activeTab, setActiveTab] = useState<'hub' | 'bracket' | 'profile'>('hub');
+  const [activeTab, setActiveTab] = useState<'bracket' | 'profile' | 'rankings'>('bracket');
+  const [reportMatch, setReportMatch] = useState<BracketMatch | null>(null);
+  const [showEditProfile, setShowEditProfile] = useState(false);
   const [showRosterModal, setShowRosterModal] = useState(false);
-
-  // Active tournament state
-  const [bracketMatches, setBracketMatches] = useState<BracketMatch[] | null>(null);
-  const [seededPlayers, setSeededPlayers] = useState<ProPlayer[]>([]);
-  const [activeMatch, setActiveMatch] = useState<BracketMatch | null>(null);
-  const [lastEventSummary, setLastEventSummary] = useState<CareerRecord | null>(null);
 
   const currentEvent = SEASON_EVENTS[career.eventIndex];
 
   const allPros = useMemo(() => {
-    const base = LIQUIPEDIA_PLAYERS[career.userPlayer.game];
-    return [...base, ...career.customPlayers];
-  }, [career.userPlayer.game, career.customPlayers]);
+    return [...LIQUIPEDIA_PROS, ...career.customPlayers];
+  }, [career.customPlayers]);
 
   const playersMap = useMemo(() => {
     const map: Record<string, ProPlayer> = {};
-    for (const p of seededPlayers) map[p.id] = p;
-    if (!map[career.userPlayer.id]) map[career.userPlayer.id] = career.userPlayer;
+    if (career.activeTournament) {
+      for (const p of career.activeTournament.seededPlayers) map[p.id] = p;
+    }
+    map[career.userPlayer.id] = career.userPlayer;
     for (const p of allPros) {
       if (!map[p.id]) map[p.id] = p;
     }
     return map;
-  }, [seededPlayers, career.userPlayer, allPros]);
+  }, [career.activeTournament, career.userPlayer, allPros]);
 
-  const userOverall = getPlayerOverall(career.userPlayer);
-
-  // Start tournament
-  const handleEnterTournament = () => {
-    const { matches, seededPlayers: seeded } = generateDoubleElimBracket(
+  const handleStartTournament = () => {
+    const { matches, seededPlayers } = generateDoubleElimBracket(
       allPros,
       career.userPlayer,
       career.proPoints
     );
-    setSeededPlayers(seeded);
-    setBracketMatches(matches);
-    setLastEventSummary(null);
+    const active: ActiveTournament = {
+      eventIndex: career.eventIndex,
+      seasonYear: career.seasonYear,
+      seededPlayers,
+      matches,
+    };
+    onUpdateCareer({
+      ...career,
+      activeTournament: active,
+    });
     setActiveTab('bracket');
   };
 
-  // Training action
-  const handleTrain = (stat: keyof PlayerStats, cost: number, staminaCost: number) => {
-    if (career.stamina < staminaCost || career.cash < cost) return;
-    const currentVal = career.userPlayer.stats[stat];
-    if (currentVal >= 99) return;
-
-    const gain = currentVal < 85 ? 2 : 1;
-    const nextStats = {
-      ...career.userPlayer.stats,
-      [stat]: Math.min(99, currentVal + gain),
-    };
-
-    onUpdateCareer({
-      ...career,
-      cash: career.cash - cost,
-      stamina: Math.max(0, career.stamina - staminaCost),
-      userPlayer: {
-        ...career.userPlayer,
-        stats: nextStats,
-      },
-    });
-  };
-
-  const handleRest = () => {
-    onUpdateCareer({
-      ...career,
-      stamina: 100,
-    });
-  };
-
-  const handleSignSponsor = (sponsorName: string, bonus: number) => {
-    if (career.sponsors.includes(sponsorName)) return;
-    onUpdateCareer({
-      ...career,
-      cash: career.cash + bonus,
-      sponsors: [...career.sponsors, sponsorName],
-      userPlayer: {
-        ...career.userPlayer,
-        team: sponsorName,
-      },
-    });
-  };
-
-  const handleImportPlayer = (player: ProPlayer) => {
-    onUpdateCareer({
-      ...career,
-      customPlayers: [player, ...career.customPlayers],
-    });
-  };
-
-  // Complete a user match in the bracket & auto-advance all other matches to the user's next fixture
-  const resolveAndAdvanceUserMatch = (
+  const applyUserResult = (
     targetMatch: BracketMatch,
-    winnerId: string,
-    p1Score: number,
-    p2Score: number,
-    log: string[]
+    payload: {
+      userWon: boolean;
+      userScore: number;
+      oppScore: number;
+      rounds?: RoundDetail[];
+      source: 'ranked-ocr' | 'manual';
+      note?: string;
+    }
   ) => {
-    if (!bracketMatches) return;
+    if (!career.activeTournament || !targetMatch.p1Id || !targetMatch.p2Id) return;
 
-    let updated = advanceBracket(
-      bracketMatches,
+    const userIsP1 = targetMatch.p1Id === career.userPlayer.id;
+    const oppId = userIsP1 ? targetMatch.p2Id : targetMatch.p1Id;
+    const opp = playersMap[oppId];
+    const winnerId = payload.userWon ? career.userPlayer.id : oppId;
+    const p1Score = userIsP1 ? payload.userScore : payload.oppScore;
+    const p2Score = userIsP1 ? payload.oppScore : payload.userScore;
+
+    // 1. Advance user's match
+    let updatedMatches = advanceBracket(
+      career.activeTournament.matches,
       targetMatch.id,
       winnerId,
       p1Score,
       p2Score,
-      log
+      {
+        rounds: payload.rounds,
+        source: payload.source,
+        note: payload.note,
+      }
     );
 
-    // Automatically simulate all other matches until the user's next fixture is ready or the tournament finishes
-    let guard = 0;
-    while (guard < 50) {
-      guard++;
-      const nextUser = findNextUserMatch(updated, career.userPlayer.id);
-      if (nextUser && nextUser.status === 'ready') break;
-      if (isTournamentComplete(updated)) break;
+    // 2. Automatically update EVERY OTHER match until user's next fixture is ready (or tournament finishes!)
+    updatedMatches = autoAdvanceOthers(updatedMatches, playersMap, career.userPlayer.id);
 
-      const readyAI = updated.find(
-        (m) =>
-          m.status === 'ready' &&
-          m.p1Id !== career.userPlayer.id &&
-          m.p2Id !== career.userPlayer.id
-      );
-      if (!readyAI) break;
-      const res = simulateFullMatch(readyAI, playersMap, career.userPlayer.game);
-      updated = advanceBracket(updated, readyAI.id, res.winnerId, res.p1Score, res.p2Score, res.log);
-    }
-
-    // Update Head-to-Head and slight career stat progression from real ranked match
-    const opponentId =
-      targetMatch.p1Id === career.userPlayer.id ? targetMatch.p2Id : targetMatch.p1Id;
+    // 3. Log ranked match & update H2H + W/L
     const nextH2H = { ...career.headToHead };
-    const userWon = winnerId === career.userPlayer.id;
-    if (opponentId) {
-      const prev = nextH2H[opponentId] || { wins: 0, losses: 0 };
-      nextH2H[opponentId] = {
-        wins: prev.wins + (userWon ? 1 : 0),
-        losses: prev.losses + (userWon ? 0 : 1),
-      };
-    }
+    const prevH2H = nextH2H[oppId] || { wins: 0, losses: 0 };
+    nextH2H[oppId] = {
+      wins: prevH2H.wins + (payload.userWon ? 1 : 0),
+      losses: prevH2H.losses + (payload.userWon ? 0 : 1),
+    };
 
-    const nextStats = { ...career.userPlayer.stats };
-    if (userWon) {
-      nextStats.clutch = Math.min(99, nextStats.clutch + 1);
-      nextStats.adaptation = Math.min(99, nextStats.adaptation + 1);
-    } else {
-      nextStats.adaptation = Math.min(99, nextStats.adaptation + 1);
-    }
+    const logEntry: RankedMatchEntry = {
+      id: `m-${Date.now()}`,
+      timestamp: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      }),
+      eventName: currentEvent.name,
+      seasonYear: career.activeTournament.seasonYear,
+      roundName: targetMatch.roundName,
+      opponentId: oppId,
+      opponentTag: opp?.tag || 'Opponent',
+      opponentFlag: opp?.flag || '🌐',
+      userScore: payload.userScore,
+      oppScore: payload.oppScore,
+      won: payload.userWon,
+      source: payload.source,
+      rounds: payload.rounds,
+      note: payload.note,
+    };
 
     onUpdateCareer({
       ...career,
+      totalWins: career.totalWins + (payload.userWon ? 1 : 0),
+      totalLosses: career.totalLosses + (payload.userWon ? 0 : 1),
       headToHead: nextH2H,
-      hype: Math.min(100, career.hype + (userWon ? 5 : 2)),
-      userPlayer: {
-        ...career.userPlayer,
-        stats: nextStats,
+      matchLog: [logEntry, ...career.matchLog].slice(0, 100),
+      activeTournament: {
+        ...career.activeTournament,
+        matches: updatedMatches,
+        lastUserResult: {
+          roundName: targetMatch.roundName,
+          oppTag: opp?.tag || 'Opponent',
+          userScore: payload.userScore,
+          oppScore: payload.oppScore,
+          won: payload.userWon,
+          rounds: payload.rounds,
+          source: payload.source,
+        },
       },
     });
 
-    setBracketMatches(updated);
-    setActiveMatch(null);
-  };
-
-  const handleMatchComplete = (
-    winnerId: string,
-    p1Score: number,
-    p2Score: number,
-    log: string[]
-  ) => {
-    if (!activeMatch) return;
-    resolveAndAdvanceUserMatch(activeMatch, winnerId, p1Score, p2Score, log);
-  };
-
-  const handleQuickReportMatch = (
-    targetMatch: BracketMatch,
-    userWon: boolean,
-    userScore: number,
-    oppScore: number,
-    note?: string
-  ) => {
-    if (!targetMatch.p1Id || !targetMatch.p2Id) return;
-    const userIsP1 = targetMatch.p1Id === career.userPlayer.id;
-    const oppId = userIsP1 ? targetMatch.p2Id : targetMatch.p1Id;
-    const winnerId = userWon ? career.userPlayer.id : oppId;
-    const p1Score = userIsP1 ? userScore : oppScore;
-    const p2Score = userIsP1 ? oppScore : userScore;
-    resolveAndAdvanceUserMatch(targetMatch, winnerId, p1Score, p2Score, [
-      `${note || '1-Tap Ranked Result'}: ${career.userPlayer.tag} ${userScore}-${oppScore} ${playersMap[oppId]?.tag || 'Opponent'}`,
-    ]);
+    setReportMatch(null);
   };
 
   // Bridge for Android Companion APK Floating Overlay
-  const reportBridgeRef = useRef<
+  const bridgeRef = useRef<
     ((userWon: boolean, userScore: number, oppScore: number, note?: string) => boolean) | null
   >(null);
-  reportBridgeRef.current = (userWon, userScore, oppScore, note) => {
-    if (!bracketMatches) return false;
-    const nextMatch = findNextUserMatch(bracketMatches, career.userPlayer.id);
+  bridgeRef.current = (userWon, userScore, oppScore, note) => {
+    if (!career.activeTournament) return false;
+    const nextMatch = findNextUserMatch(
+      career.activeTournament.matches,
+      career.userPlayer.id
+    );
     if (!nextMatch || nextMatch.status !== 'ready') return false;
-    handleQuickReportMatch(nextMatch, userWon, userScore, oppScore, note || 'Android Overlay');
+    applyUserResult(nextMatch, {
+      userWon,
+      userScore,
+      oppScore,
+      source: 'ranked-ocr',
+      note,
+    });
     setActiveTab('bracket');
     return true;
   };
@@ -273,165 +203,127 @@ export default function CareerDashboard({
         note?: string
       ) => boolean;
     };
-    win.__evoReportMatch = (userWon, userScore, oppScore, note) => {
-      return reportBridgeRef.current ? reportBridgeRef.current(userWon, userScore, oppScore, note) : false;
-    };
+    win.__evoReportMatch = (userWon, userScore, oppScore, note) =>
+      bridgeRef.current ? bridgeRef.current(userWon, userScore, oppScore, note) : false;
     return () => {
       delete win.__evoReportMatch;
     };
   }, []);
 
-  // Sim AI matches until the user's next match is ready (or user is eliminated / tournament ends)
-  const handleSimUntilUserReady = () => {
-    if (!bracketMatches) return;
-    let current = bracketMatches;
-    let guard = 0;
-
-    while (guard < 40) {
-      guard++;
-      const nextUser = findNextUserMatch(current, career.userPlayer.id);
-      if (nextUser && nextUser.status === 'ready') break;
-      if (isTournamentComplete(current)) break;
-
-      const readyAI = current.find(
-        (m) =>
-          m.status === 'ready' &&
-          m.p1Id !== career.userPlayer.id &&
-          m.p2Id !== career.userPlayer.id
-      );
-
-      if (!readyAI) break;
-      const res = simulateFullMatch(readyAI, playersMap, career.userPlayer.game);
-      current = advanceBracket(current, readyAI.id, res.winnerId, res.p1Score, res.p2Score, res.log);
-    }
-
-    setBracketMatches(current);
-  };
-
-  // Sim all remaining matches in the bracket
-  const handleSimAllRemaining = () => {
-    if (!bracketMatches) return;
-    let current = bracketMatches;
-    let guard = 0;
-
-    while (!isTournamentComplete(current) && guard < 50) {
-      guard++;
-      const ready = current.find((m) => m.status === 'ready');
-      if (!ready) break;
-      const res = simulateFullMatch(ready, playersMap, career.userPlayer.game);
-      current = advanceBracket(current, ready.id, res.winnerId, res.p1Score, res.p2Score, res.log);
-    }
-
-    setBracketMatches(current);
-  };
-
-  // Finalize tournament, award prize & points, advance calendar
   const handleFinishTournament = () => {
-    if (!bracketMatches) return;
-    const finish = getUserPlacement(bracketMatches, career.userPlayer.id);
+    if (!career.activeTournament) return;
+    const { matches, seasonYear } = career.activeTournament;
+    const finish = getUserPlacement(matches, career.userPlayer.id);
     const { prize, points } = calculatePayoutAndPoints(finish.placement, currentEvent);
+    const champId = getTournamentChampionId(matches);
 
-    const notableWins = bracketMatches
-      .filter(
-        (m) =>
-          m.status === 'completed' &&
-          m.winnerId === career.userPlayer.id &&
-          m.loserId
-      )
+    const userMatches = matches.filter(
+      (m) =>
+        m.status === 'completed' &&
+        (m.p1Id === career.userPlayer.id || m.p2Id === career.userPlayer.id)
+    );
+    const wins = userMatches.filter((m) => m.winnerId === career.userPlayer.id).length;
+    const losses = userMatches.filter((m) => m.loserId === career.userPlayer.id).length;
+    const notableWins = userMatches
+      .filter((m) => m.winnerId === career.userPlayer.id && m.loserId)
       .map((m) => playersMap[m.loserId!]?.tag)
       .filter(Boolean) as string[];
 
     const record: CareerRecord = {
       eventId: currentEvent.id,
       eventName: currentEvent.name,
-      seasonYear: career.seasonYear,
-      game: career.userPlayer.game,
+      seasonYear,
       placement: finish.placement,
       placementLabel: finish.label,
       prizeWon: prize,
       pointsEarned: points,
+      wins,
+      losses,
       notableWins,
       eliminatedBy: finish.eliminatedBy ? playersMap[finish.eliminatedBy]?.tag || null : null,
+      championTag: champId ? playersMap[champId]?.tag || 'TBD' : 'TBD',
     };
 
     const nextEventIdx = (career.eventIndex + 1) % SEASON_EVENTS.length;
     const nextYear = nextEventIdx === 0 ? career.seasonYear + 1 : career.seasonYear;
-    const hypeGain = finish.placement <= 3 ? 20 : finish.placement <= 8 ? 10 : 4;
 
     onUpdateCareer({
       ...career,
       seasonYear: nextYear,
       eventIndex: nextEventIdx,
-      cash: career.cash + prize,
       proPoints: career.proPoints + points,
-      stamina: Math.min(100, career.stamina + 35),
-      hype: Math.min(100, career.hype + hypeGain),
       history: [record, ...career.history],
+      activeTournament: null,
     });
-
-    setLastEventSummary(record);
-    setBracketMatches(null);
-    setActiveTab('hub');
   };
+
+  const handleSaveProfile = (updated: ProPlayer) => {
+    onUpdateCareer({
+      ...career,
+      userPlayer: updated,
+    });
+    setShowEditProfile(false);
+  };
+
+  const handleImportPlayer = (player: ProPlayer) => {
+    onUpdateCareer({
+      ...career,
+      customPlayers: [player, ...career.customPlayers],
+    });
+  };
+
+  const totalMatches = career.totalWins + career.totalLosses;
+  const winRate = totalMatches > 0 ? Math.round((career.totalWins / totalMatches) * 100) : 0;
+  const totalPrize = career.history.reduce((s, h) => s + h.prizeWon, 0);
+  const championships = career.history.filter((h) => h.placement === 1).length;
+
+  const leaderboard = useMemo(() => {
+    return [...allPros, { ...career.userPlayer, points: career.proPoints }].sort(
+      (a, b) => b.points - a.points || b.rating - a.rating
+    );
+  }, [allPros, career.userPlayer, career.proPoints]);
+
+  const userRank = leaderboard.findIndex((p) => p.id === career.userPlayer.id) + 1;
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
-      {/* Top Navigation Bar */}
-      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-amber-500 flex items-center justify-center font-black text-white shadow-lg">
-              {career.userPlayer.flag}
-            </div>
-            <div>
+      {/* Compact Header */}
+      <header className="border-b border-slate-800 bg-slate-950/90 backdrop-blur sticky top-0 z-30">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-2xl shrink-0">{career.userPlayer.flag}</span>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="font-black text-white text-base sm:text-lg leading-none">
+                <h1 className="font-black text-white text-base leading-none truncate">
                   {career.userPlayer.tag}
                 </h1>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-amber-400 font-bold">
-                  {career.userPlayer.team}
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 font-bold shrink-0">
+                  #{userRank}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {GAME_META[career.userPlayer.game].name} &bull; {career.userPlayer.mains[0]} &bull; OVR{' '}
-                <span className="text-cyan-400 font-bold">{userOverall}</span>
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                {career.userPlayer.country} &bull; {career.proPoints} pts &bull; {career.totalWins}W–{career.totalLosses}L
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-1.5">
-              <Coins className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="font-mono font-bold text-white">
-                ${career.cash.toLocaleString()}
-              </span>
-            </div>
-            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-1.5">
-              <Trophy className="w-3.5 h-3.5 text-amber-400" />
-              <span className="font-mono font-bold text-white">
-                {career.proPoints} pts
-              </span>
-            </div>
-            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-rose-400" />
-              <span className="font-mono font-bold text-white">
-                Stamina {career.stamina}%
-              </span>
-            </div>
-
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setShowRosterModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-300 font-bold flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setShowEditProfile(true)}
+              title="Edit Profile & Region"
+              className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5" />
-              Liquipedia Pool
+              <Edit3 className="w-4 h-4" />
             </button>
-
             <button
               type="button"
-              onClick={onResetCareer}
-              title="Start New Career"
+              onClick={() => {
+                if (window.confirm('Reset your entire career and start fresh?')) {
+                  onResetCareer();
+                }
+              }}
+              title="Reset Career"
               className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
@@ -439,20 +331,20 @@ export default function CareerDashboard({
           </div>
         </div>
 
-        {/* Sub-nav Tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-1">
+        {/* 3 Simple Tabs */}
+        <div className="max-w-5xl mx-auto px-4 flex gap-1">
           {[
-            { id: 'hub', label: 'Career Hub & Training' },
-            { id: 'bracket', label: bracketMatches ? 'Live EVO Bracket ●' : 'Tournament Bracket' },
-            { id: 'profile', label: 'Liquipedia Profile & Rankings' },
+            { id: 'bracket', label: 'Bracket' },
+            { id: 'profile', label: 'Profile' },
+            { id: 'rankings', label: 'Rankings' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as 'hub' | 'bracket' | 'profile')}
-              className={`px-4 py-2.5 text-xs font-bold border-b-2 transition cursor-pointer ${
+              onClick={() => setActiveTab(tab.id as 'bracket' | 'profile' | 'rankings')}
+              className={`px-4 py-2 text-xs font-bold border-b-2 transition cursor-pointer ${
                 activeTab === tab.id
-                  ? 'border-rose-500 text-white'
+                  ? 'border-emerald-400 text-white'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -462,419 +354,333 @@ export default function CareerDashboard({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {/* TAB 1: CAREER HUB */}
-        {activeTab === 'hub' && (
-          <div className="space-y-6">
-            {lastEventSummary && (
-              <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs font-bold uppercase text-emerald-400">
-                    Tournament Complete
-                  </span>
-                  <h3 className="text-base font-black text-white">
-                    {lastEventSummary.eventName} {lastEventSummary.seasonYear}: Finished{' '}
-                    {lastEventSummary.placementLabel}
-                  </h3>
-                  <p className="text-xs text-slate-300">
-                    Earned ${lastEventSummary.prizeWon.toLocaleString()} &amp;{' '}
-                    {lastEventSummary.pointsEarned} Pro Tour Points
-                    {lastEventSummary.notableWins.length > 0 &&
-                      ` • Wins over: ${lastEventSummary.notableWins.join(', ')}`}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Next Tournament Card */}
-              <div className="lg:col-span-2 bg-gradient-to-br from-slate-900 via-slate-900 to-rose-950/30 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-widest text-rose-400 flex items-center gap-1.5">
-                      <Calendar className="w-4 h-4" />
-                      Season {career.seasonYear} &bull; Stop {career.eventIndex + 1} of{' '}
-                      {SEASON_EVENTS.length}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                      {currentEvent.tier}
-                    </span>
-                  </div>
-
-                  <h2 className="text-3xl font-black text-white mt-3">
-                    {currentEvent.name} {career.seasonYear}
-                  </h2>
-                  <p className="text-sm text-slate-400 mt-1">
-                    {currentEvent.location} &bull; {currentEvent.entrantsCount.toLocaleString()}{' '}
-                    Entrants &bull; ${currentEvent.prizePool.toLocaleString()} Prize Pool
-                  </p>
-
-                  <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {SEASON_EVENTS.map((ev, idx) => (
-                      <div
-                        key={ev.id}
-                        className={`p-3 rounded-xl border text-xs ${
-                          idx === career.eventIndex
-                            ? 'bg-rose-600/15 border-rose-500 text-white'
-                            : idx < career.eventIndex
-                            ? 'bg-slate-950/40 border-slate-800 text-slate-500'
-                            : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <div className="font-bold truncate">{ev.name}</div>
-                        <div className="text-[10px] opacity-80 mt-0.5">{ev.tier}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-slate-400">
-                    Top 16 Double Elimination Bracket featuring 15 Liquipedia Pros + Your Slot
-                  </div>
-                  {bracketMatches ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('bracket')}
-                      className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer"
-                    >
-                      Resume Active Bracket &rarr;
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleEnterTournament}
-                      className="px-6 py-3 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-black text-xs uppercase tracking-wider shadow-lg cursor-pointer"
-                    >
-                      Enter {currentEvent.name} Bracket &rarr;
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Training & Conditioning */}
-              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2">
-                    <Dumbbell className="w-4 h-4 text-cyan-400" />
-                    Training Lab
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={handleRest}
-                    className="text-xs px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold cursor-pointer"
-                  >
-                    Rest (+Stamina)
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {(
-                    [
-                      { key: 'neutral', label: 'Ranked Footsies', cost: 0, stam: 20, icon: Swords },
-                      { key: 'execution', label: 'Training Mode Combos', cost: 0, stam: 20, icon: Zap },
-                      { key: 'defense', label: 'Matchup Defense Drills', cost: 200, stam: 15, icon: Shield },
-                      { key: 'clutch', label: 'Money Match / Locals', cost: 350, stam: 25, icon: Flame },
-                      { key: 'adaptation', label: 'VOD Replay Analysis', cost: 250, stam: 15, icon: Sparkles },
-                    ] as const
-                  ).map(({ key, label, cost, stam, icon: Icon }) => {
-                    const val = career.userPlayer.stats[key];
-                    const disabled = career.stamina < stam || career.cash < cost || val >= 99;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => handleTrain(key, cost, stam)}
-                        className="w-full flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 disabled:opacity-45 transition text-left cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Icon className="w-4 h-4 text-amber-400 shrink-0" />
-                          <div>
-                            <div className="text-xs font-bold text-white">{label}</div>
-                            <div className="text-[10px] text-slate-400">
-                              -{stam}% Stamina {cost > 0 ? `• $${cost}` : '• Free'}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="font-mono text-sm font-black text-cyan-400">{val}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Sponsorships */}
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-              <h3 className="text-sm font-black uppercase tracking-wider text-white flex items-center gap-2 mb-4">
-                <Award className="w-4 h-4 text-amber-400" />
-                Team &amp; Sponsorship Offers
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {SPONSOR_TIERS.map((sp) => {
-                  const signed = career.sponsors.includes(sp.name);
-                  const unlocked = career.proPoints >= sp.minPoints;
-                  return (
-                    <div
-                      key={sp.name}
-                      className={`p-4 rounded-xl border flex flex-col justify-between ${
-                        signed
-                          ? 'bg-emerald-950/20 border-emerald-500/40'
-                          : 'bg-slate-950/80 border-slate-800'
-                      }`}
-                    >
-                      <div>
-                        <div className="font-bold text-white text-sm">{sp.name}</div>
-                        <p className="text-xs text-slate-400 mt-1">{sp.desc}</p>
-                        <p className="text-xs text-emerald-400 font-bold mt-2">
-                          +${sp.bonus.toLocaleString()} Signing Bonus
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={signed || !unlocked}
-                        onClick={() => handleSignSponsor(sp.name, sp.bonus)}
-                        className={`mt-4 w-full py-2 rounded-lg text-xs font-bold ${
-                          signed
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : unlocked
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                            : 'bg-slate-900 text-slate-500'
-                        }`}
-                      >
-                        {signed
-                          ? 'Signed'
-                          : unlocked
-                          ? 'Sign Contract'
-                          : `Requires ${sp.minPoints} pts`}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: TOURNAMENT BRACKET */}
+      <main className="max-w-5xl mx-auto px-4 py-5 space-y-5">
+        {/* TAB 1: BRACKET */}
         {activeTab === 'bracket' && (
-          <div>
-            {bracketMatches ? (
+          <div className="space-y-4">
+            {/* Compact Season Road */}
+            <div className="grid grid-cols-4 gap-2">
+              {SEASON_EVENTS.map((ev, idx) => (
+                <div
+                  key={ev.id}
+                  className={`px-2.5 py-2 rounded-xl border text-[11px] ${
+                    idx === career.eventIndex
+                      ? 'bg-emerald-600/15 border-emerald-500 text-white font-bold'
+                      : idx < career.eventIndex
+                      ? 'bg-slate-950/40 border-slate-800 text-slate-500'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <div className="truncate">{ev.name}</div>
+                  <div className="text-[9px] opacity-75">{ev.tier}</div>
+                </div>
+              ))}
+            </div>
+
+            {career.activeTournament ? (
               <BracketView
                 event={currentEvent}
-                matches={bracketMatches}
+                tournament={career.activeTournament}
                 playersMap={playersMap}
-                seededPlayers={seededPlayers}
                 userId={career.userPlayer.id}
-                onPlayMatch={(m) => setActiveMatch(m)}
-                onQuickReportMatch={handleQuickReportMatch}
-                onSimUntilUserReady={handleSimUntilUserReady}
-                onSimAllRemaining={handleSimAllRemaining}
+                onOpenReportModal={(m) => setReportMatch(m)}
+                onQuickReport={(m, won, uScore, oScore) =>
+                  applyUserResult(m, {
+                    userWon: won,
+                    userScore: uScore,
+                    oppScore: oScore,
+                    source: 'manual',
+                  })
+                }
                 onFinishTournament={handleFinishTournament}
               />
             ) : (
-              <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-12 text-center">
-                <Trophy className="w-12 h-12 text-amber-400 mx-auto mb-3" />
-                <h3 className="text-xl font-black text-white">No Active Tournament</h3>
-                <p className="text-sm text-slate-400 mt-1 mb-6">
-                  Enter {currentEvent.name} from the Career Hub to generate your Liquipedia-seeded Double Elimination bracket.
-                </p>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-4">
+                <Trophy className="w-10 h-10 text-amber-400 mx-auto" />
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                    Season {career.seasonYear} &bull; {currentEvent.tier}
+                  </div>
+                  <h2 className="text-2xl font-black text-white mt-1">
+                    {currentEvent.name} {career.seasonYear}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    {currentEvent.location} &bull; 16-player Double Elimination &bull; 3v3 Hidden Ones
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={handleEnterTournament}
-                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 text-white font-black text-xs uppercase tracking-wider cursor-pointer"
+                  onClick={handleStartTournament}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-black text-xs uppercase tracking-wider shadow-lg cursor-pointer"
                 >
-                  Enter {currentEvent.name} Now &rarr;
+                  <Swords className="w-4 h-4 inline mr-1.5 -mt-0.5" />
+                  Enter Tournament Bracket
                 </button>
               </div>
             )}
           </div>
         )}
 
-        {/* TAB 3: LIQUIPEDIA PROFILE & LEADERBOARD */}
+        {/* TAB 2: LIQUIPEDIA PROFILE */}
         {activeTab === 'profile' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Liquipedia-style Player Infobox */}
-            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-4">
-              <div className="border-b border-slate-800 pb-4">
-                <div className="text-[11px] font-bold uppercase tracking-widest text-cyan-400">
-                  Liquipedia Player Profile
-                </div>
-                <h2 className="text-2xl font-black text-white mt-1 flex items-center gap-2">
-                  <span>{career.userPlayer.flag}</span>
-                  {career.userPlayer.tag}
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  {career.userPlayer.team} &bull; {career.userPlayer.country}
-                </p>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">Game</span>
-                  <span className="font-bold text-white">{GAME_META[career.userPlayer.game].name}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">Main</span>
-                  <span className="font-bold text-amber-400">{career.userPlayer.mains.join(', ')}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">Archetype</span>
-                  <span className="font-bold text-white">{career.userPlayer.archetype}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">Overall Rating</span>
-                  <span className="font-bold text-cyan-400">{userOverall}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-slate-800/70">
-                  <span className="text-slate-400">Approx. Earnings</span>
-                  <span className="font-bold text-emerald-400">
-                    ${career.history.reduce((sum, h) => sum + h.prizeWon, 0).toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex justify-between py-1">
-                  <span className="text-slate-400">Pro Tour Points</span>
-                  <span className="font-bold text-white">{career.proPoints}</span>
-                </div>
-              </div>
-
-              {/* Head to Head */}
-              <div className="pt-3 border-t border-slate-800">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                  Head-to-Head vs Pros
-                </h4>
-                {Object.keys(career.headToHead).length === 0 ? (
-                  <p className="text-xs text-slate-500">No matches played yet.</p>
-                ) : (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                    {Object.entries(career.headToHead).map(([pid, rec]) => (
-                      <div
-                        key={pid}
-                        className="flex items-center justify-between text-xs bg-slate-950 px-3 py-1.5 rounded-lg"
-                      >
-                        <span className="text-slate-200 font-medium">
-                          {playersMap[pid]?.tag || pid}
-                        </span>
-                        <span className="font-mono">
-                          <span className="text-emerald-400 font-bold">{rec.wins}W</span> -{' '}
-                          <span className="text-rose-400 font-bold">{rec.losses}L</span>
-                        </span>
-                      </div>
-                    ))}
+          <div className="space-y-5">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-400">
+                    Player Profile &bull; The Hidden Ones
                   </div>
-                )}
+                  <h2 className="text-2xl font-black text-white flex items-center gap-2 mt-0.5">
+                    <span>{career.userPlayer.flag}</span>
+                    {career.userPlayer.tag}
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    {career.userPlayer.country} &bull; {career.userPlayer.team}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEditProfile(true)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white cursor-pointer"
+                >
+                  Edit
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="text-lg font-black text-white font-mono">
+                    {career.totalWins}–{career.totalLosses}
+                  </div>
+                  <div className="text-[10px] text-slate-400 uppercase">Matches ({winRate}%)</div>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="text-lg font-black text-amber-400 font-mono">
+                    {championships}
+                  </div>
+                  <div className="text-[10px] text-slate-400 uppercase">Titles</div>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="text-lg font-black text-emerald-400 font-mono">
+                    ${totalPrize.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-slate-400 uppercase">Earnings</div>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                  <div className="text-lg font-black text-cyan-400 font-mono">#{userRank}</div>
+                  <div className="text-[10px] text-slate-400 uppercase">World Rank</div>
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <span className="text-slate-400 font-bold uppercase text-[10px] block mb-1.5">
+                  3-Character Team
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {career.userPlayer.teamChars.map((ch, idx) => (
+                    <span
+                      key={`${ch}-${idx}`}
+                      className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-amber-300 font-bold"
+                    >
+                      {idx + 1}. {formatCharLabel(ch)}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Career History & Global Rankings */}
-            <div className="lg:col-span-2 space-y-6">
-              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6">
-                <h3 className="text-sm font-black uppercase tracking-wider text-white mb-4">
-                  Tournament Results History
-                </h3>
-                {career.history.length === 0 ? (
-                  <p className="text-xs text-slate-400">
-                    Complete your first tournament to populate your Liquipedia results table.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-left">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-slate-400 uppercase">
-                          <th className="py-2 pr-3">Season</th>
-                          <th className="py-2 pr-3">Tournament</th>
-                          <th className="py-2 pr-3">Place</th>
-                          <th className="py-2 pr-3">Prize</th>
-                          <th className="py-2">Points</th>
+            {/* Tournament History */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <h3 className="text-xs font-black uppercase tracking-wider text-white mb-3">
+                Tournament History
+              </h3>
+              {career.history.length === 0 ? (
+                <p className="text-xs text-slate-500">No completed tournaments yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-slate-400 uppercase">
+                        <th className="py-2 pr-3">Event</th>
+                        <th className="py-2 pr-3">Place</th>
+                        <th className="py-2 pr-3">W–L</th>
+                        <th className="py-2 pr-3">Prize</th>
+                        <th className="py-2">Pts</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {career.history.map((h, i) => (
+                        <tr key={i} className="border-b border-slate-800/50">
+                          <td className="py-2 pr-3 font-bold text-white">
+                            {h.eventName} {h.seasonYear}
+                          </td>
+                          <td
+                            className={`py-2 pr-3 font-bold ${
+                              h.placement === 1 ? 'text-amber-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            {h.placementLabel}
+                          </td>
+                          <td className="py-2 pr-3 text-slate-300 font-mono">
+                            {h.wins}–{h.losses}
+                          </td>
+                          <td className="py-2 pr-3 text-emerald-400 font-mono">
+                            ${h.prizeWon.toLocaleString()}
+                          </td>
+                          <td className="py-2 text-cyan-400 font-mono">+{h.pointsEarned}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {career.history.map((rec, i) => (
-                          <tr key={i} className="border-b border-slate-800/50">
-                            <td className="py-2.5 pr-3 text-slate-400">{rec.seasonYear}</td>
-                            <td className="py-2.5 pr-3 font-bold text-white">{rec.eventName}</td>
-                            <td
-                              className={`py-2.5 pr-3 font-bold ${
-                                rec.placement === 1
-                                  ? 'text-amber-400'
-                                  : rec.placement <= 8
-                                  ? 'text-emerald-400'
-                                  : 'text-slate-300'
-                              }`}
-                            >
-                              {rec.placementLabel}
-                            </td>
-                            <td className="py-2.5 pr-3 font-mono text-emerald-400">
-                              ${rec.prizeWon.toLocaleString()}
-                            </td>
-                            <td className="py-2.5 font-mono text-cyan-400">+{rec.pointsEarned}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
 
-              {/* Global Power Rankings */}
-              <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6">
-                <h3 className="text-sm font-black uppercase tracking-wider text-white mb-4">
-                  Global {GAME_META[career.userPlayer.game].shortName} Power Rankings
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {[...allPros, career.userPlayer]
-                    .sort((a, b) => getPlayerOverall(b) - getPlayerOverall(a))
-                    .slice(0, 12)
-                    .map((p, idx) => (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
-                          p.isUser
-                            ? 'bg-amber-500/15 border-amber-500/60 text-amber-200 font-bold'
-                            : 'bg-slate-950/70 border-slate-800 text-slate-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="font-mono text-slate-500 w-5">#{idx + 1}</span>
-                          <span>{p.flag}</span>
-                          <span className="truncate">{p.tag}</span>
+            {/* Ranked Match Log */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <h3 className="text-xs font-black uppercase tracking-wider text-white mb-3">
+                Recent Ranked Match Log
+              </h3>
+              {career.matchLog.length === 0 ? (
+                <p className="text-xs text-slate-500">No matches imported yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {career.matchLog.slice(0, 20).map((m) => (
+                    <div
+                      key={m.id}
+                      className="bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`px-2 py-0.5 rounded font-black text-[10px] ${
+                              m.won
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {m.won ? 'W' : 'L'} {m.userScore}–{m.oppScore}
+                          </span>
+                          <span className="font-bold text-white truncate">
+                            vs {m.opponentFlag} {m.opponentTag}
+                          </span>
                         </div>
-                        <span className="font-mono font-bold text-cyan-400">
-                          {getPlayerOverall(p)}
+                        <span className="text-[10px] text-slate-500 shrink-0">
+                          {m.eventName} &bull; {m.roundName}
                         </span>
                       </div>
-                    ))}
+                      {m.rounds && m.rounds.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {m.rounds.map((r) => (
+                            <span
+                              key={r.round}
+                              className={`text-[10px] px-1.5 py-0.5 rounded ${
+                                r.won
+                                  ? 'bg-emerald-950 text-emerald-300'
+                                  : 'bg-rose-950 text-rose-300'
+                              }`}
+                            >
+                              R{r.round}: {r.won ? '得胜' : '落败'}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: GLOBAL RANKINGS */}
+        {activeTab === 'rankings' && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-black text-white">Global Pro Tour Rankings</h2>
+                <p className="text-xs text-slate-400">
+                  The Hidden Ones &bull; Seeding updates automatically each tournament
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowRosterModal(true)}
+                className="px-3 py-1.5 rounded-lg bg-cyan-600/20 border border-cyan-500/40 text-cyan-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5" />
+                Add Pros
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {leaderboard.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs ${
+                    p.isUser
+                      ? 'bg-emerald-500/15 border-emerald-500/60 text-white font-bold'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-mono text-slate-500 w-6">#{idx + 1}</span>
+                    <span className="text-base">{p.flag}</span>
+                    <div className="min-w-0">
+                      <div className="truncate font-bold">{p.tag}</div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {p.team} &bull;{' '}
+                        {p.teamChars.map((c) => formatCharLabel(c).split(' · ')[0]).join(' / ')}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="font-mono font-bold text-cyan-400 shrink-0 ml-2">
+                    {p.points} pts
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         )}
       </main>
 
-      {/* Live Match Simulator Modal */}
-      {activeMatch && activeMatch.p1Id && activeMatch.p2Id && (
-        <MatchSimulatorModal
-          match={activeMatch}
-          p1={playersMap[activeMatch.p1Id]}
-          p2={playersMap[activeMatch.p2Id]}
-          gameTitle={career.userPlayer.game}
-          headToHead={
-            career.headToHead[
-              activeMatch.p1Id === career.userPlayer.id
-                ? activeMatch.p2Id
-                : activeMatch.p1Id
+      {/* Report Match Modal */}
+      {reportMatch && reportMatch.p1Id && reportMatch.p2Id && (
+        <ReportMatchModal
+          match={reportMatch}
+          userPlayer={career.userPlayer}
+          opponent={
+            playersMap[
+              reportMatch.p1Id === career.userPlayer.id
+                ? reportMatch.p2Id
+                : reportMatch.p1Id
             ]
           }
-          onComplete={handleMatchComplete}
-          onClose={() => setActiveMatch(null)}
+          headToHead={
+            career.headToHead[
+              reportMatch.p1Id === career.userPlayer.id
+                ? reportMatch.p2Id
+                : reportMatch.p1Id
+            ]
+          }
+          onSubmit={(payload) => applyUserResult(reportMatch, payload)}
+          onClose={() => setReportMatch(null)}
         />
       )}
 
-      {/* Liquipedia Roster & Import Modal */}
+      {/* Edit Profile Modal */}
+      {showEditProfile && (
+        <PlayerSetup
+          initialPlayer={career.userPlayer}
+          isModal
+          onSave={handleSaveProfile}
+          onClose={() => setShowEditProfile(false)}
+        />
+      )}
+
+      {/* Liquipedia Roster Import Modal */}
       {showRosterModal && (
         <LiquipediaRosterModal
-          game={career.userPlayer.game}
           pros={allPros}
           onImportPlayer={handleImportPlayer}
           onClose={() => setShowRosterModal(false)}

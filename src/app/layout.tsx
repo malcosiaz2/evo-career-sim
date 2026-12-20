@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EVO Career Simulator | FGC Pro Tour & Double Elimination",
+  title: "The Hidden Ones — Pro Career Simulator",
   description:
-    "Create your fighting game pro career, slot into real Liquipedia EVO brackets, and simulate your Road to EVO Las Vegas.",
+    "Track your 3v3 The Hidden Ones ranked matches inside a Liquipedia-seeded EVO Double Elimination career.",
   manifest: "/manifest.json",
 };
 
