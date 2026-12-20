@@ -1,4 +1,4 @@
-export type GameTitle = 'SF6' | 'T8' | 'GGST';
+export type GameTitle = 'THO' | 'SF6' | 'T8' | 'GGST';
 
 export type Archetype = 'Rushdown' | 'Footsies' | 'Zoner' | 'Grappler' | 'Mixup';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BracketMatch,
   GameTitle,
@@ -8,7 +8,21 @@ import {
   TacticalStance,
 } from '@/types/fgc';
 import { getPlayerOverall, simulateGameRound } from '@/lib/bracketEngine';
-import { CheckCircle2, Flame, Play, Shield, Sparkles, Swords, Upload, Zap } from 'lucide-react';
+import {
+  Camera,
+  CheckCircle2,
+  Flame,
+  ImagePlus,
+  Monitor,
+  Play,
+  ScanText,
+  Shield,
+  Sparkles,
+  Square,
+  Swords,
+  Upload,
+  Zap,
+} from 'lucide-react';
 
 interface MatchSimulatorModalProps {
   match: BracketMatch;
@@ -38,6 +52,54 @@ const STANCES: {
   { id: 'adapt', label: 'Download', hint: 'Reads opponent habits (+Adapt stack)', icon: Sparkles },
 ];
 
+function parseOcrMatchResult(
+  rawText: string,
+  targetWins: number
+): { userScore: number; oppScore: number; summary: string } | null {
+  const text = rawText.toUpperCase();
+
+  // Look for explicit score patterns like 2-1, 2:1, 3-2, etc.
+  const scoreMatch = text.match(/([0-3])\s*[-:\/]\s*([0-3])/);
+  const hasWin = /\b(VICTORY|WIN|WINNER|YOU WIN|VICTOR|K\.?O\.?)\b/.test(text) || /胜利|胜/.test(rawText);
+  const hasLoss = /\b(DEFEAT|LOSE|LOSER|YOU LOSE|FAILED)\b/.test(text) || /失败|败/.test(rawText);
+
+  if (scoreMatch) {
+    const a = Number(scoreMatch[1]);
+    const b = Number(scoreMatch[2]);
+    if (a <= targetWins && b <= targetWins && a !== b) {
+      if (hasLoss && a > b) {
+        return { userScore: b, oppScore: a, summary: `Detected Defeat (${b}-${a})` };
+      }
+      if (hasWin && b > a) {
+        return { userScore: b, oppScore: a, summary: `Detected Victory (${b}-${a})` };
+      }
+      return {
+        userScore: a,
+        oppScore: b,
+        summary: `Detected score ${a}-${b}`,
+      };
+    }
+  }
+
+  if (hasWin && !hasLoss) {
+    return {
+      userScore: targetWins,
+      oppScore: 0,
+      summary: `Detected VICTORY (${targetWins}-0)`,
+    };
+  }
+
+  if (hasLoss && !hasWin) {
+    return {
+      userScore: 0,
+      oppScore: targetWins,
+      summary: `Detected DEFEAT (0-${targetWins})`,
+    };
+  }
+
+  return null;
+}
+
 export default function MatchSimulatorModal({
   match,
   p1,
@@ -54,10 +116,20 @@ export default function MatchSimulatorModal({
 
   const [mode, setMode] = useState<'import' | 'sim'>('import');
 
-  // Ranked Import state
+  // Ranked Import & Capture state
   const [selectedUserScore, setSelectedUserScore] = useState<number>(targetWins);
   const [selectedOppScore, setSelectedOppScore] = useState<number>(0);
   const [rankedNote, setRankedNote] = useState('');
+
+  // Live Screen / Window Capture + OCR state
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [autoWatch, setAutoWatch] = useState(false);
+  const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
+  const [ocrStatus, setOcrStatus] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
 
   // AI Sim state
   const [p1Score, setP1Score] = useState(0);
@@ -70,6 +142,144 @@ export default function MatchSimulatorModal({
 
   const isSimFinished = p1Score >= targetWins || p2Score >= targetWins;
   const simWinnerId = p1Score >= targetWins ? p1.id : p2Score >= targetWins ? p2.id : null;
+
+  const stopStream = useCallback(() => {
+    setAutoWatch(false);
+    setIsStreaming(false);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopStream();
+    };
+  }, [stopStream]);
+
+  const runOcrOnImage = useCallback(
+    async (imageDataUrl: string) => {
+      setIsScanning(true);
+      setOcrStatus('Scanning captured match frame...');
+      try {
+        const { createWorker } = await import('tesseract.js');
+        const worker = await createWorker('eng');
+        const {
+          data: { text },
+        } = await worker.recognize(imageDataUrl);
+        await worker.terminate();
+
+        const parsed = parseOcrMatchResult(text, targetWins);
+        if (parsed) {
+          setSelectedUserScore(parsed.userScore);
+          setSelectedOppScore(parsed.oppScore);
+          setOcrStatus(`${parsed.summary} — Score auto-filled!`);
+          if (!rankedNote) {
+            setRankedNote(`Auto-captured from match (${parsed.summary})`);
+          }
+          setAutoWatch(false);
+        } else {
+          setOcrStatus(
+            'Frame captured! Could not auto-read score text — confirm your score below.'
+          );
+        }
+      } catch {
+        setOcrStatus('OCR scan failed on this frame — please select score manually.');
+      } finally {
+        setIsScanning(false);
+      }
+    },
+    [rankedNote, targetWins]
+  );
+
+  const startScreenCapture = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      streamRef.current = stream;
+      setIsStreaming(true);
+      setOcrStatus('Game window connected! Play your ranked match, then click Snap & Detect.');
+
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        stopStream();
+      });
+
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+    } catch {
+      setOcrStatus('Screen capture cancelled or not permitted.');
+    }
+  };
+
+  const snapFrameAndDetect = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || video.videoWidth === 0 || isScanning) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/png');
+    setCapturedPreview(dataUrl);
+    await runOcrOnImage(dataUrl);
+  }, [isScanning, runOcrOnImage]);
+
+  // Auto-watch interval when connected to game window
+  useEffect(() => {
+    if (!autoWatch || !isStreaming) return;
+    const timer = setInterval(() => {
+      snapFrameAndDetect();
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [autoWatch, isStreaming, snapFrameAndDetect]);
+
+  // Support Ctrl+V paste of screenshot anywhere in the modal
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      if (mode !== 'import') return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (!file) continue;
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              setCapturedPreview(reader.result);
+              runOcrOnImage(reader.result);
+            }
+          };
+          reader.readAsDataURL(file);
+          break;
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [mode, runOcrOnImage]);
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCapturedPreview(reader.result);
+        runOcrOnImage(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const scorePresets =
     targetWins === 2
@@ -90,6 +300,7 @@ export default function MatchSimulatorModal({
 
   const handleImportSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    stopStream();
     const userWon = selectedUserScore > selectedOppScore;
     const winnerId = userWon ? userPlayer.id : oppPlayer.id;
     const finalP1Score = userIsP1 ? selectedUserScore : selectedOppScore;
@@ -167,14 +378,14 @@ export default function MatchSimulatorModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-2xl">
         {/* Top Broadcast Bar */}
         <div className="bg-gradient-to-r from-rose-900/50 via-slate-900 to-cyan-900/50 border-b border-slate-800 px-6 py-4 flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
               {match.roundName} &bull; First to {targetWins}
             </span>
-            <h2 className="text-lg font-black text-white">Report Match / Live Stage</h2>
+            <h2 className="text-lg font-black text-white">Live Match Capture &amp; Result Import</h2>
           </div>
           {headToHead && (
             <div className="text-xs px-3 py-1 rounded-full bg-slate-950 border border-slate-800 text-slate-300">
@@ -239,7 +450,7 @@ export default function MatchSimulatorModal({
             }`}
           >
             <Upload className="w-3.5 h-3.5" />
-            Import Ranked Match Result
+            Capture / Import Ranked Match
           </button>
           <button
             type="button"
@@ -257,9 +468,108 @@ export default function MatchSimulatorModal({
 
         {mode === 'import' ? (
           <form onSubmit={handleImportSubmit} className="p-6 space-y-5 bg-slate-950/40">
+            {/* Live Game Capture / Screenshot OCR Box */}
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                    <Monitor className="w-4 h-4" />
+                    Connect Game Window / Capture Match
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Share your game window, upload a screenshot, or press <kbd className="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200">Ctrl+V</kbd> to auto-read the result.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isStreaming ? (
+                    <button
+                      type="button"
+                      onClick={startScreenCapture}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Monitor className="w-3.5 h-3.5" />
+                      Connect Game Window
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={snapFrameAndDetect}
+                        disabled={isScanning}
+                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        {isScanning ? 'Scanning...' : 'Snap & Detect'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAutoWatch((v) => !v)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
+                          autoWatch
+                            ? 'bg-emerald-600/25 border-emerald-500 text-emerald-300'
+                            : 'bg-slate-900 border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        <ScanText className="w-3.5 h-3.5" />
+                        {autoWatch ? 'Auto-Watch ON' : 'Auto-Watch'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopStream}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600/20 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Square className="w-3 h-3" />
+                        Stop
+                      </button>
+                    </>
+                  )}
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    Upload Screenshot
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Video Preview */}
+              <video
+                ref={videoRef}
+                muted
+                playsInline
+                className={`w-full max-h-44 object-contain rounded-lg bg-black border border-slate-800 ${
+                  isStreaming ? 'block' : 'hidden'
+                }`}
+              />
+
+              {/* Captured Screenshot Preview */}
+              {!isStreaming && capturedPreview && (
+                <img
+                  src={capturedPreview}
+                  alt="Captured ranked match"
+                  className="w-full max-h-40 object-contain rounded-lg bg-black border border-slate-800"
+                />
+              )}
+
+              {ocrStatus && (
+                <p className="text-xs text-amber-300 font-medium">{ocrStatus}</p>
+              )}
+            </div>
+
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                Select Your Real Ranked Set Score (FT{targetWins})
+                Ranked Set Score (FT{targetWins})
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {scorePresets.map((preset) => {
@@ -296,7 +606,7 @@ export default function MatchSimulatorModal({
                 type="text"
                 value={rankedNote}
                 onChange={(e) => setRankedNote(e.target.value)}
-                placeholder="e.g. Beat Master Cammy 2-1 in Ranked • Replay #8821"
+                placeholder="e.g. Beat Zhang Chulan 2-1 in The Hidden Ones Ranked"
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
               />
             </div>
@@ -304,7 +614,10 @@ export default function MatchSimulatorModal({
             <div className="pt-2 flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  stopStream();
+                  onClose();
+                }}
                 className="px-4 py-2.5 rounded-lg border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
               >
                 Cancel
@@ -370,7 +683,10 @@ export default function MatchSimulatorModal({
                 <>
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={() => {
+                      stopStream();
+                      onClose();
+                    }}
                     className="px-4 py-2 rounded-lg border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
                   >
                     Back to Bracket

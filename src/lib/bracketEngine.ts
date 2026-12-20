@@ -485,7 +485,9 @@ export function simulateGameRound(
   const margin = Math.abs(p1Roll - p2Roll);
 
   const mechanic =
-    gameTitle === 'SF6'
+    gameTitle === 'THO'
+      ? 'Qi Burst counter-hit into Outcast Ultimate'
+      : gameTitle === 'SF6'
       ? 'Drive Rush confirm into Level 3 Super'
       : gameTitle === 'T8'
       ? 'Heat Dash wall-carry combo'

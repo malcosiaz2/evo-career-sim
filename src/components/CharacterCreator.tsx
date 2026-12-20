@@ -36,8 +36,8 @@ export default function CharacterCreator({ onCreate }: CharacterCreatorProps) {
   const [tag, setTag] = useState('');
   const [team, setTeam] = useState('Free Agent');
   const [countryIdx, setCountryIdx] = useState(0);
-  const [game, setGame] = useState<GameTitle>('SF6');
-  const [mainChar, setMainChar] = useState(GAME_META.SF6.characters[0]);
+  const [game, setGame] = useState<GameTitle>('THO');
+  const [mainChar, setMainChar] = useState(GAME_META.THO.characters[0]);
   const [archetype, setArchetype] = useState<Archetype>('Footsies');
 
   const [bonusPoints, setBonusPoints] = useState(15);
@@ -162,8 +162,8 @@ export default function CharacterCreator({ onCreate }: CharacterCreatorProps) {
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
                 Main Fighting Game
               </label>
-              <div className="grid grid-cols-3 gap-2">
-                {(['SF6', 'T8', 'GGST'] as GameTitle[]).map((g) => (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(['THO', 'SF6', 'T8', 'GGST'] as GameTitle[]).map((g) => (
                   <button
                     key={g}
                     type="button"
