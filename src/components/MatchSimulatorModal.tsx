@@ -130,6 +130,9 @@ export default function MatchSimulatorModal({
   const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
   const [ocrStatus, setOcrStatus] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const canScreenCapture =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices);
 
   // AI Sim state
   const [p1Score, setP1Score] = useState(0);
@@ -473,16 +476,18 @@ export default function MatchSimulatorModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
-                    <Monitor className="w-4 h-4" />
-                    Connect Game Window / Capture Match
+                    <ImagePlus className="w-4 h-4" />
+                    Mobile Screenshot / Match Capture
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Share your game window, upload a screenshot, or press <kbd className="px-1.5 py-0.5 bg-slate-800 rounded text-slate-200">Ctrl+V</kbd> to auto-read the result.
+                    {canScreenCapture
+                      ? 'Upload a mobile screenshot, paste (Ctrl+V), or connect your game window to auto-detect the result.'
+                      : 'Take a screenshot of your Ranked Match result on your phone and upload it below — OCR will auto-detect the score.'}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {!isStreaming ? (
+                  {canScreenCapture && (!isStreaming ? (
                     <button
                       type="button"
                       onClick={startScreenCapture}
@@ -523,7 +528,7 @@ export default function MatchSimulatorModal({
                         Stop
                       </button>
                     </>
-                  )}
+                  ))}
 
                   <input
                     ref={fileInputRef}
@@ -535,10 +540,10 @@ export default function MatchSimulatorModal({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
                   >
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    Upload Screenshot
+                    <ImagePlus className="w-4 h-4" />
+                    Upload Match Screenshot
                   </button>
                 </div>
               </div>

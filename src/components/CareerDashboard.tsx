@@ -151,17 +151,18 @@ export default function CareerDashboard({
   };
 
   // Complete a user match in the bracket & auto-advance all other matches to the user's next fixture
-  const handleMatchComplete = (
+  const resolveAndAdvanceUserMatch = (
+    targetMatch: BracketMatch,
     winnerId: string,
     p1Score: number,
     p2Score: number,
     log: string[]
   ) => {
-    if (!bracketMatches || !activeMatch) return;
+    if (!bracketMatches) return;
 
     let updated = advanceBracket(
       bracketMatches,
-      activeMatch.id,
+      targetMatch.id,
       winnerId,
       p1Score,
       p2Score,
@@ -189,7 +190,7 @@ export default function CareerDashboard({
 
     // Update Head-to-Head and slight career stat progression from real ranked match
     const opponentId =
-      activeMatch.p1Id === career.userPlayer.id ? activeMatch.p2Id : activeMatch.p1Id;
+      targetMatch.p1Id === career.userPlayer.id ? targetMatch.p2Id : targetMatch.p1Id;
     const nextH2H = { ...career.headToHead };
     const userWon = winnerId === career.userPlayer.id;
     if (opponentId) {
@@ -220,6 +221,33 @@ export default function CareerDashboard({
 
     setBracketMatches(updated);
     setActiveMatch(null);
+  };
+
+  const handleMatchComplete = (
+    winnerId: string,
+    p1Score: number,
+    p2Score: number,
+    log: string[]
+  ) => {
+    if (!activeMatch) return;
+    resolveAndAdvanceUserMatch(activeMatch, winnerId, p1Score, p2Score, log);
+  };
+
+  const handleQuickReportMatch = (
+    targetMatch: BracketMatch,
+    userWon: boolean,
+    userScore: number,
+    oppScore: number
+  ) => {
+    if (!targetMatch.p1Id || !targetMatch.p2Id) return;
+    const userIsP1 = targetMatch.p1Id === career.userPlayer.id;
+    const oppId = userIsP1 ? targetMatch.p2Id : targetMatch.p1Id;
+    const winnerId = userWon ? career.userPlayer.id : oppId;
+    const p1Score = userIsP1 ? userScore : oppScore;
+    const p2Score = userIsP1 ? oppScore : userScore;
+    resolveAndAdvanceUserMatch(targetMatch, winnerId, p1Score, p2Score, [
+      `1-Tap Ranked Result: ${career.userPlayer.tag} ${userScore}-${oppScore} ${playersMap[oppId]?.tag || 'Opponent'}`,
+    ]);
   };
 
   // Sim AI matches until the user's next match is ready (or user is eliminated / tournament ends)
@@ -609,6 +637,7 @@ export default function CareerDashboard({
                 seededPlayers={seededPlayers}
                 userId={career.userPlayer.id}
                 onPlayMatch={(m) => setActiveMatch(m)}
+                onQuickReportMatch={handleQuickReportMatch}
                 onSimUntilUserReady={handleSimUntilUserReady}
                 onSimAllRemaining={handleSimAllRemaining}
                 onFinishTournament={handleFinishTournament}

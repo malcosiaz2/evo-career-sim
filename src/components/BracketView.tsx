@@ -17,6 +17,7 @@ interface BracketViewProps {
   seededPlayers: ProPlayer[];
   userId: string;
   onPlayMatch: (match: BracketMatch) => void;
+  onQuickReportMatch: (match: BracketMatch, userWon: boolean, userScore: number, oppScore: number) => void;
   onSimUntilUserReady: () => void;
   onSimAllRemaining: () => void;
   onFinishTournament: () => void;
@@ -29,6 +30,7 @@ export default function BracketView({
   seededPlayers,
   userId,
   onPlayMatch,
+  onQuickReportMatch,
   onSimUntilUserReady,
   onSimAllRemaining,
   onFinishTournament,
@@ -189,14 +191,52 @@ export default function BracketView({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!complete && nextUserMatch && nextUserMatch.status === 'ready' && (
-            <button
-              type="button"
-              onClick={() => onPlayMatch(nextUserMatch)}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg cursor-pointer"
-            >
-              <Play className="w-4 h-4" />
-              Import Ranked Result
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 bg-slate-950/90 border border-slate-800 rounded-xl p-1">
+                <span className="text-[10px] font-bold uppercase text-slate-400 px-2">
+                  1-Tap:
+                </span>
+                {(nextUserMatch.bestOf === 5
+                  ? [
+                      { label: 'W 3-0', win: true, u: 3, o: 0 },
+                      { label: 'W 3-1', win: true, u: 3, o: 1 },
+                      { label: 'W 3-2', win: true, u: 3, o: 2 },
+                      { label: 'L 2-3', win: false, u: 2, o: 3 },
+                      { label: 'L 0-3', win: false, u: 0, o: 3 },
+                    ]
+                  : [
+                      { label: 'W 2-0', win: true, u: 2, o: 0 },
+                      { label: 'W 2-1', win: true, u: 2, o: 1 },
+                      { label: 'L 1-2', win: false, u: 1, o: 2 },
+                      { label: 'L 0-2', win: false, u: 0, o: 2 },
+                    ]
+                ).map((btn) => (
+                  <button
+                    key={btn.label}
+                    type="button"
+                    onClick={() =>
+                      onQuickReportMatch(nextUserMatch, btn.win, btn.u, btn.o)
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                      btn.win
+                        ? 'bg-emerald-600/25 hover:bg-emerald-600/45 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-rose-600/25 hover:bg-rose-600/45 text-rose-300 border border-rose-500/40'
+                    }`}
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onPlayMatch(nextUserMatch)}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                Upload Screenshot
+              </button>
+            </div>
           )}
 
           {!complete && (!nextUserMatch || nextUserMatch.status !== 'ready') && (
