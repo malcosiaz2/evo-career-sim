@@ -121,10 +121,10 @@ export default function BracketView({
           <button
             type="button"
             onClick={() => onPlayMatch(m)}
-            className="mt-2 w-full py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+            className="mt-2 w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] flex items-center justify-center gap-1 cursor-pointer"
           >
             <Play className="w-3 h-3" />
-            Play Match
+            Import Result
           </button>
         )}
       </div>
@@ -192,10 +192,10 @@ export default function BracketView({
             <button
               type="button"
               onClick={() => onPlayMatch(nextUserMatch)}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg cursor-pointer"
             >
               <Play className="w-4 h-4" />
-              Play Next Fixture
+              Import Ranked Result
             </button>
           )}
 

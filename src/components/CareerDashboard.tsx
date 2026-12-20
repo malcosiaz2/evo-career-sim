@@ -150,7 +150,7 @@ export default function CareerDashboard({
     });
   };
 
-  // Complete a user match in the bracket
+  // Complete a user match in the bracket & auto-advance all other matches to the user's next fixture
   const handleMatchComplete = (
     winnerId: string,
     p1Score: number,
@@ -159,7 +159,7 @@ export default function CareerDashboard({
   ) => {
     if (!bracketMatches || !activeMatch) return;
 
-    const updated = advanceBracket(
+    let updated = advanceBracket(
       bracketMatches,
       activeMatch.id,
       winnerId,
@@ -168,22 +168,55 @@ export default function CareerDashboard({
       log
     );
 
-    // Update Head-to-Head
+    // Automatically simulate all other matches until the user's next fixture is ready or the tournament finishes
+    let guard = 0;
+    while (guard < 50) {
+      guard++;
+      const nextUser = findNextUserMatch(updated, career.userPlayer.id);
+      if (nextUser && nextUser.status === 'ready') break;
+      if (isTournamentComplete(updated)) break;
+
+      const readyAI = updated.find(
+        (m) =>
+          m.status === 'ready' &&
+          m.p1Id !== career.userPlayer.id &&
+          m.p2Id !== career.userPlayer.id
+      );
+      if (!readyAI) break;
+      const res = simulateFullMatch(readyAI, playersMap, career.userPlayer.game);
+      updated = advanceBracket(updated, readyAI.id, res.winnerId, res.p1Score, res.p2Score, res.log);
+    }
+
+    // Update Head-to-Head and slight career stat progression from real ranked match
     const opponentId =
       activeMatch.p1Id === career.userPlayer.id ? activeMatch.p2Id : activeMatch.p1Id;
     const nextH2H = { ...career.headToHead };
+    const userWon = winnerId === career.userPlayer.id;
     if (opponentId) {
       const prev = nextH2H[opponentId] || { wins: 0, losses: 0 };
-      const userWon = winnerId === career.userPlayer.id;
       nextH2H[opponentId] = {
         wins: prev.wins + (userWon ? 1 : 0),
         losses: prev.losses + (userWon ? 0 : 1),
       };
-      onUpdateCareer({
-        ...career,
-        headToHead: nextH2H,
-      });
     }
+
+    const nextStats = { ...career.userPlayer.stats };
+    if (userWon) {
+      nextStats.clutch = Math.min(99, nextStats.clutch + 1);
+      nextStats.adaptation = Math.min(99, nextStats.adaptation + 1);
+    } else {
+      nextStats.adaptation = Math.min(99, nextStats.adaptation + 1);
+    }
+
+    onUpdateCareer({
+      ...career,
+      headToHead: nextH2H,
+      hype: Math.min(100, career.hype + (userWon ? 5 : 2)),
+      userPlayer: {
+        ...career.userPlayer,
+        stats: nextStats,
+      },
+    });
 
     setBracketMatches(updated);
     setActiveMatch(null);
