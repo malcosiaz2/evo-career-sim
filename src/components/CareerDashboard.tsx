@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BracketMatch,
   CareerRecord,
@@ -237,7 +237,8 @@ export default function CareerDashboard({
     targetMatch: BracketMatch,
     userWon: boolean,
     userScore: number,
-    oppScore: number
+    oppScore: number,
+    note?: string
   ) => {
     if (!targetMatch.p1Id || !targetMatch.p2Id) return;
     const userIsP1 = targetMatch.p1Id === career.userPlayer.id;
@@ -246,9 +247,39 @@ export default function CareerDashboard({
     const p1Score = userIsP1 ? userScore : oppScore;
     const p2Score = userIsP1 ? oppScore : userScore;
     resolveAndAdvanceUserMatch(targetMatch, winnerId, p1Score, p2Score, [
-      `1-Tap Ranked Result: ${career.userPlayer.tag} ${userScore}-${oppScore} ${playersMap[oppId]?.tag || 'Opponent'}`,
+      `${note || '1-Tap Ranked Result'}: ${career.userPlayer.tag} ${userScore}-${oppScore} ${playersMap[oppId]?.tag || 'Opponent'}`,
     ]);
   };
+
+  // Bridge for Android Companion APK Floating Overlay
+  const reportBridgeRef = useRef<
+    ((userWon: boolean, userScore: number, oppScore: number, note?: string) => boolean) | null
+  >(null);
+  reportBridgeRef.current = (userWon, userScore, oppScore, note) => {
+    if (!bracketMatches) return false;
+    const nextMatch = findNextUserMatch(bracketMatches, career.userPlayer.id);
+    if (!nextMatch || nextMatch.status !== 'ready') return false;
+    handleQuickReportMatch(nextMatch, userWon, userScore, oppScore, note || 'Android Overlay');
+    setActiveTab('bracket');
+    return true;
+  };
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __evoReportMatch?: (
+        userWon: boolean,
+        userScore: number,
+        oppScore: number,
+        note?: string
+      ) => boolean;
+    };
+    win.__evoReportMatch = (userWon, userScore, oppScore, note) => {
+      return reportBridgeRef.current ? reportBridgeRef.current(userWon, userScore, oppScore, note) : false;
+    };
+    return () => {
+      delete win.__evoReportMatch;
+    };
+  }, []);
 
   // Sim AI matches until the user's next match is ready (or user is eliminated / tournament ends)
   const handleSimUntilUserReady = () => {
