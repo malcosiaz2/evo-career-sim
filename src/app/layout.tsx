@@ -16,6 +16,7 @@ export const metadata: Metadata = {
   title: "EVO Career Simulator | FGC Pro Tour & Double Elimination",
   description:
     "Create your fighting game pro career, slot into real Liquipedia EVO brackets, and simulate your Road to EVO Las Vegas.",
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

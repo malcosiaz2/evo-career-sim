@@ -1,0 +1,9 @@
+{
+  "name": "EVO Career Simulator — The Hidden Ones",
+  "short_name": "EVO Career",
+  "description": "Mobile-ready FGC Career Simulator with Liquipedia pros and 3v3 Hidden Ones bracket progression.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#e11d48"
+}

@@ -38,6 +38,8 @@ export default function CharacterCreator({ onCreate }: CharacterCreatorProps) {
   const [countryIdx, setCountryIdx] = useState(0);
   const [game, setGame] = useState<GameTitle>('THO');
   const [mainChar, setMainChar] = useState(GAME_META.THO.characters[0]);
+  const [char2, setChar2] = useState(GAME_META.THO.characters[1]);
+  const [char3, setChar3] = useState(GAME_META.THO.characters[2]);
   const [archetype, setArchetype] = useState<Archetype>('Footsies');
 
   const [bonusPoints, setBonusPoints] = useState(15);
@@ -52,6 +54,8 @@ export default function CharacterCreator({ onCreate }: CharacterCreatorProps) {
   const handleGameChange = (newGame: GameTitle) => {
     setGame(newGame);
     setMainChar(GAME_META[newGame].characters[0]);
+    setChar2(GAME_META[newGame].characters[1] || GAME_META[newGame].characters[0]);
+    setChar3(GAME_META[newGame].characters[2] || GAME_META[newGame].characters[0]);
   };
 
   const adjustStat = (key: keyof PlayerStats, delta: number) => {
@@ -77,7 +81,7 @@ export default function CharacterCreator({ onCreate }: CharacterCreatorProps) {
       flag: country.flag,
       team: team.trim() || 'Free Agent',
       game,
-      mains: [mainChar],
+      mains: game === 'THO' ? [mainChar, char2, char3] : [mainChar],
       archetype,
       seedRating: avg,
       stats,
@@ -183,19 +187,46 @@ export default function CharacterCreator({ onCreate }: CharacterCreatorProps) {
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                Main Character
+                {game === 'THO' ? '3-Character Team (Point / 2nd / Anchor)' : 'Main Character'}
               </label>
-              <select
-                value={mainChar}
-                onChange={(e) => setMainChar(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:outline-none focus:border-rose-500"
-              >
-                {GAME_META[game].characters.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+              {game === 'THO' ? (
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: '1st', val: mainChar, set: setMainChar },
+                    { label: '2nd', val: char2, set: setChar2 },
+                    { label: '3rd', val: char3, set: setChar3 },
+                  ].map((slot) => (
+                    <div key={slot.label}>
+                      <span className="text-[10px] text-slate-500 font-bold uppercase block mb-1">
+                        {slot.label} Char
+                      </span>
+                      <select
+                        value={slot.val}
+                        onChange={(e) => slot.set(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
+                      >
+                        {GAME_META.THO.characters.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <select
+                  value={mainChar}
+                  onChange={(e) => setMainChar(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white focus:outline-none focus:border-rose-500"
+                >
+                  {GAME_META[game].characters.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>

@@ -48,9 +48,12 @@ export function generateDoubleElimBracket(
     (a, b) => b.seedRating - a.seedRating
   );
 
+  // The Hidden Ones is 3v3 Character Elimination (first to defeat all 3 opponent characters)
+  const earlyBestOf: 3 | 5 = userPlayer.game === 'THO' ? 5 : 3;
+
   const matches: BracketMatch[] = [];
 
-  // 1. Winners Round 1 (Top 16) - 8 matches (FT2 / bestOf 3)
+  // 1. Winners Round 1 (Top 16) - 8 matches
   for (let i = 0; i < 8; i++) {
     const [s1, s2] = SEED_PAIRINGS[i];
     const nextWinIdx = Math.floor(i / 2) + 1;
@@ -61,7 +64,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'WR1',
       side: 'winners',
       roundIndex: 1,
-      bestOf: 3,
+      bestOf: earlyBestOf,
       p1Id: seededPlayers[s1].id,
       p2Id: seededPlayers[s2].id,
       p1Score: 0,
@@ -76,7 +79,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 2. Winners Quarterfinals (Top 12 -> Top 8) - 4 matches (FT2)
+  // 2. Winners Quarterfinals (Top 12 -> Top 8) - 4 matches
   const w2LoseTargets = ['L2-4', 'L2-3', 'L2-2', 'L2-1'];
   for (let i = 0; i < 4; i++) {
     const nextWinIdx = Math.floor(i / 2) + 1;
@@ -86,7 +89,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'WQF',
       side: 'winners',
       roundIndex: 2,
-      bestOf: 3,
+      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -146,7 +149,7 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 5. Losers Round 1 - 4 matches (FT2)
+  // 5. Losers Round 1 - 4 matches
   for (let i = 0; i < 4; i++) {
     matches.push({
       id: `L1-${i + 1}`,
@@ -154,7 +157,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LR1',
       side: 'losers',
       roundIndex: 1,
-      bestOf: 3,
+      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -169,7 +172,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 6. Losers Round 2 - 4 matches (FT2)
+  // 6. Losers Round 2 - 4 matches
   for (let i = 0; i < 4; i++) {
     const nextWinIdx = Math.floor(i / 2) + 1;
     matches.push({
@@ -178,7 +181,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LR2',
       side: 'losers',
       roundIndex: 2,
-      bestOf: 3,
+      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -193,7 +196,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 7. Losers Round 3 (Top 8 Qualifier) - 2 matches (FT2)
+  // 7. Losers Round 3 (Top 8 Qualifier) - 2 matches
   for (let i = 0; i < 2; i++) {
     matches.push({
       id: `L3-${i + 1}`,
@@ -201,7 +204,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LR3',
       side: 'losers',
       roundIndex: 3,
-      bestOf: 3,
+      bestOf: earlyBestOf,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
