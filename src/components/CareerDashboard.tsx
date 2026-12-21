@@ -100,7 +100,8 @@ export default function CareerDashboard({
     const { matches, seededPlayers } = generateDoubleElimBracket(
       pool.opponents,
       career.userPlayer,
-      career.proPoints
+      career.proPoints,
+      stage === 1 // Truly randomize Round 1 Pool draw & first opponent every new career!
     );
     const active: ActiveTournament = {
       eventIndex: career.eventIndex,

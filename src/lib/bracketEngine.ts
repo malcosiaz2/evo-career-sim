@@ -26,7 +26,8 @@ const SEED_PAIRINGS: [number, number][] = [
 export function generateDoubleElimBracket(
   pros: ProPlayer[],
   userPlayer: ProPlayer,
-  userProPoints: number
+  userProPoints: number,
+  randomizeSeeding = false
 ): { matches: BracketMatch[]; seededPlayers: ProPlayer[] } {
   const sortedPros = [...pros]
     .sort((a, b) => b.points - a.points || b.rating - a.rating)
@@ -38,9 +39,20 @@ export function generateDoubleElimBracket(
     isUser: true,
   };
 
-  const seededPlayers = [...sortedPros, slottedUser].sort(
-    (a, b) => b.points - a.points || b.rating - a.rating
-  );
+  let seededPlayers: ProPlayer[];
+  if (randomizeSeeding) {
+    // Open-bracket Round 1 Pool draw: shuffle all 16 slots so your first opponent varies every new career!
+    const combined = [...sortedPros, slottedUser];
+    for (let i = combined.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [combined[i], combined[j]] = [combined[j], combined[i]];
+    }
+    seededPlayers = combined;
+  } else {
+    seededPlayers = [...sortedPros, slottedUser].sort(
+      (a, b) => b.points - a.points || b.rating - a.rating
+    );
+  }
 
   const matches: BracketMatch[] = [];
 
