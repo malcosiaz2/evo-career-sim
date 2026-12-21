@@ -1,5 +1,6 @@
 import {
   BracketMatch,
+  GameResult,
   ProPlayer,
   RoundDetail,
   TournamentEvent,
@@ -17,12 +18,16 @@ const SEED_PAIRINGS: [number, number][] = [
   [1, 14],
 ];
 
+/**
+ * Tournament format:
+ * - Before Winners Finals: Best of 3 (First to 2 Games, each Game = 3v3 elimination)
+ * - From Winners Finals onward (WF, LF, GF, GFR): Best of 5 (First to 3 Games)
+ */
 export function generateDoubleElimBracket(
   pros: ProPlayer[],
   userPlayer: ProPlayer,
   userProPoints: number
 ): { matches: BracketMatch[]; seededPlayers: ProPlayer[] } {
-  // Take top 15 pros sorted by rating + points
   const sortedPros = [...pros]
     .sort((a, b) => b.points - a.points || b.rating - a.rating)
     .slice(0, 15);
@@ -33,14 +38,13 @@ export function generateDoubleElimBracket(
     isUser: true,
   };
 
-  // Slot user strictly by Pro Tour Points so winning ranked-based tournaments improves your seed!
   const seededPlayers = [...sortedPros, slottedUser].sort(
     (a, b) => b.points - a.points || b.rating - a.rating
   );
 
   const matches: BracketMatch[] = [];
 
-  // 1. Winners Round 1 (Top 16) - 8 matches
+  // 1. Winners Round 1 (BO3)
   for (let i = 0; i < 8; i++) {
     const [s1, s2] = SEED_PAIRINGS[i];
     const nextWinIdx = Math.floor(i / 2) + 1;
@@ -51,6 +55,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'WR1',
       side: 'winners',
       roundIndex: 1,
+      bestOf: 3,
       p1Id: seededPlayers[s1].id,
       p2Id: seededPlayers[s2].id,
       p1Score: 0,
@@ -65,7 +70,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 2. Winners Quarterfinals - 4 matches
+  // 2. Winners Quarterfinals (BO3)
   const w2LoseTargets = ['L2-4', 'L2-3', 'L2-2', 'L2-1'];
   for (let i = 0; i < 4; i++) {
     const nextWinIdx = Math.floor(i / 2) + 1;
@@ -75,6 +80,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'WQF',
       side: 'winners',
       roundIndex: 2,
+      bestOf: 3,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -89,7 +95,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 3. Winners Semifinals - 2 matches
+  // 3. Winners Semifinals (BO3)
   const w3LoseTargets = ['L4-2', 'L4-1'];
   for (let i = 0; i < 2; i++) {
     matches.push({
@@ -98,6 +104,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'WSF',
       side: 'winners',
       roundIndex: 3,
+      bestOf: 3,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -112,13 +119,14 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 4. Winners Finals - 1 match
+  // 4. Winners Finals (BO5!)
   matches.push({
     id: 'W4-1',
     roundName: 'Winners Finals',
     shortLabel: 'WF',
     side: 'winners',
     roundIndex: 4,
+    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -132,7 +140,7 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 5. Losers Round 1 - 4 matches
+  // 5. Losers Round 1 (BO3)
   for (let i = 0; i < 4; i++) {
     matches.push({
       id: `L1-${i + 1}`,
@@ -140,6 +148,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LR1',
       side: 'losers',
       roundIndex: 1,
+      bestOf: 3,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -154,7 +163,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 6. Losers Round 2 - 4 matches
+  // 6. Losers Round 2 (BO3)
   for (let i = 0; i < 4; i++) {
     const nextWinIdx = Math.floor(i / 2) + 1;
     matches.push({
@@ -163,6 +172,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LR2',
       side: 'losers',
       roundIndex: 2,
+      bestOf: 3,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -177,7 +187,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 7. Losers Top 8 Qualifier - 2 matches
+  // 7. Losers R3 (BO3)
   for (let i = 0; i < 2; i++) {
     matches.push({
       id: `L3-${i + 1}`,
@@ -185,6 +195,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LR3',
       side: 'losers',
       roundIndex: 3,
+      bestOf: 3,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -199,7 +210,7 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 8. Losers Quarterfinals - 2 matches
+  // 8. Losers QF (BO3)
   for (let i = 0; i < 2; i++) {
     matches.push({
       id: `L4-${i + 1}`,
@@ -207,6 +218,7 @@ export function generateDoubleElimBracket(
       shortLabel: 'LQF',
       side: 'losers',
       roundIndex: 4,
+      bestOf: 3,
       p1Id: null,
       p2Id: null,
       p1Score: 0,
@@ -221,13 +233,14 @@ export function generateDoubleElimBracket(
     });
   }
 
-  // 9. Losers Semifinals - 1 match
+  // 9. Losers SF (BO3)
   matches.push({
     id: 'L5-1',
     roundName: 'Losers SF',
     shortLabel: 'LSF',
     side: 'losers',
     roundIndex: 5,
+    bestOf: 3,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -241,13 +254,14 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 10. Losers Finals - 1 match
+  // 10. Losers Finals (BO5!)
   matches.push({
     id: 'L6-1',
     roundName: 'Losers Finals',
     shortLabel: 'LF',
     side: 'losers',
     roundIndex: 6,
+    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -261,13 +275,14 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 11. Grand Finals - 1 match
+  // 11. Grand Finals (BO5!)
   matches.push({
     id: 'GF-1',
     roundName: 'Grand Finals',
     shortLabel: 'GF',
     side: 'grand',
     roundIndex: 1,
+    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -281,13 +296,14 @@ export function generateDoubleElimBracket(
     status: 'pending',
   });
 
-  // 12. Grand Finals Reset - 1 match (skipped if Winners side wins GF-1)
+  // 12. Grand Finals Reset (BO5!)
   matches.push({
     id: 'GF-2',
     roundName: 'Grand Finals Reset',
     shortLabel: 'GFR',
     side: 'grand',
     roundIndex: 2,
+    bestOf: 5,
     p1Id: null,
     p2Id: null,
     p1Score: 0,
@@ -311,6 +327,7 @@ export function advanceBracket(
   p1Score: number,
   p2Score: number,
   extra?: {
+    games?: GameResult[];
     rounds?: RoundDetail[];
     source?: 'ranked-ocr' | 'manual' | 'ai-sim';
     note?: string;
@@ -326,6 +343,7 @@ export function advanceBracket(
   current.p1Score = p1Score;
   current.p2Score = p2Score;
   current.status = 'completed';
+  current.games = extra?.games;
   current.rounds = extra?.rounds;
   current.source = extra?.source;
   current.note = extra?.note;
@@ -403,56 +421,76 @@ export function getTournamentChampionId(matches: BracketMatch[]): string | null 
 }
 
 /**
- * Simulates a 3v3 Hidden Ones AI vs AI elimination match (KOF-style:
- * winner stays on stage, defeated character is replaced by the next character in order).
+ * Simulates one 3v3 character-elimination Game between p1 and p2.
+ * Returns KOs (0..3) and round-by-round details.
  */
-export function simulate3v3AIMatch(
-  match: BracketMatch,
-  playersMap: Record<string, ProPlayer>
-): { winnerId: string; p1Score: number; p2Score: number; rounds: RoundDetail[] } {
-  const p1 = match.p1Id ? playersMap[match.p1Id] : null;
-  const p2 = match.p2Id ? playersMap[match.p2Id] : null;
-  if (!p1 || !p2) {
-    throw new Error(`Cannot simulate match ${match.id} without both players`);
-  }
-
-  let p1Idx = 0; // eliminated count for p1 (opponent's score)
-  let p2Idx = 0; // eliminated count for p2 (p1's score)
+function simulateSingle3v3Game(
+  p1: ProPlayer,
+  p2: ProPlayer,
+  gameNumber: number
+): GameResult {
+  let p1Elim = 0;
+  let p2Elim = 0;
   const rounds: RoundDetail[] = [];
 
-  while (p1Idx < 3 && p2Idx < 3) {
+  while (p1Elim < 3 && p2Elim < 3) {
     const p1Roll = p1.rating + (Math.random() * 14 - 7);
     const p2Roll = p2.rating + (Math.random() * 14 - 7);
     const p1Won = p1Roll >= p2Roll;
 
     rounds.push({
       round: rounds.length + 1,
-      myChar: p1.teamChars[p1Idx],
-      oppChar: p2.teamChars[p2Idx],
+      myChar: p1.teamChars[p1Elim],
+      oppChar: p2.teamChars[p2Elim],
       won: p1Won,
     });
 
-    if (p1Won) {
-      p2Idx++;
-    } else {
-      p1Idx++;
-    }
+    if (p1Won) p2Elim++;
+    else p1Elim++;
   }
 
-  const p1Score = p2Idx;
-  const p2Score = p1Idx;
   return {
-    winnerId: p1Score === 3 ? p1.id : p2.id,
-    p1Score,
-    p2Score,
+    gameNumber,
+    p1KOs: p2Elim,
+    p2KOs: p1Elim,
+    winnerId: p2Elim === 3 ? p1.id : p2.id,
     rounds,
   };
 }
 
 /**
- * Auto-simulates all other AI matches until the user's next fixture is ready
- * (or the entire tournament finishes if the user was eliminated).
+ * Simulates a full BO3 (FT2) or BO5 (FT3) match where each Game is a 3v3 elimination set.
  */
+export function simulateSetMatch(
+  match: BracketMatch,
+  playersMap: Record<string, ProPlayer>
+): { winnerId: string; p1Score: number; p2Score: number; games: GameResult[] } {
+  const p1 = match.p1Id ? playersMap[match.p1Id] : null;
+  const p2 = match.p2Id ? playersMap[match.p2Id] : null;
+  if (!p1 || !p2) {
+    throw new Error(`Cannot simulate match ${match.id} without both players`);
+  }
+
+  const targetGames = (match.bestOf ?? 3) === 5 ? 3 : 2;
+  let p1Games = 0;
+  let p2Games = 0;
+  const games: GameResult[] = [];
+
+  while (p1Games < targetGames && p2Games < targetGames) {
+    const g = simulateSingle3v3Game(p1, p2, games.length + 1);
+    games.push(g);
+    if (g.winnerId === p1.id) p1Games++;
+    else p2Games++;
+  }
+
+  return {
+    winnerId: p1Games === targetGames ? p1.id : p2.id,
+    p1Score: p1Games,
+    p2Score: p2Games,
+    games,
+  };
+}
+
 export function autoAdvanceOthers(
   matches: BracketMatch[],
   playersMap: Record<string, ProPlayer>,
@@ -470,9 +508,9 @@ export function autoAdvanceOthers(
       (m) => m.status === 'ready' && m.p1Id !== userId && m.p2Id !== userId
     );
     if (!readyAI) break;
-    const res = simulate3v3AIMatch(readyAI, playersMap);
+    const res = simulateSetMatch(readyAI, playersMap);
     current = advanceBracket(current, readyAI.id, res.winnerId, res.p1Score, res.p2Score, {
-      rounds: res.rounds,
+      games: res.games,
       source: 'ai-sim',
     });
   }

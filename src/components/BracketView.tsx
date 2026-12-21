@@ -26,7 +26,14 @@ interface BracketViewProps {
   onFinishTournament: () => void;
 }
 
-const QUICK_SCORES = [
+const BO3_SCORES = [
+  { label: 'W 2-0', win: true, u: 2, o: 0 },
+  { label: 'W 2-1', win: true, u: 2, o: 1 },
+  { label: 'L 1-2', win: false, u: 1, o: 2 },
+  { label: 'L 0-2', win: false, u: 0, o: 2 },
+];
+
+const BO5_SCORES = [
   { label: 'W 3-0', win: true, u: 3, o: 0 },
   { label: 'W 3-1', win: true, u: 3, o: 1 },
   { label: 'W 3-2', win: true, u: 3, o: 2 },
@@ -34,6 +41,11 @@ const QUICK_SCORES = [
   { label: 'L 1-3', win: false, u: 1, o: 3 },
   { label: 'L 0-3', win: false, u: 0, o: 3 },
 ];
+
+function getMatchBestOf(m: BracketMatch): 3 | 5 {
+  if (m.bestOf === 5 || m.bestOf === 3) return m.bestOf;
+  return ['W4-1', 'L6-1', 'GF-1', 'GF-2'].includes(m.id) ? 5 : 3;
+}
 
 export default function BracketView({
   event,
@@ -60,6 +72,8 @@ export default function BracketView({
         : nextUserMatch.p1Id
       : null;
   const opp = oppId ? playersMap[oppId] : null;
+  const nextBestOf = nextUserMatch ? getMatchBestOf(nextUserMatch) : 3;
+  const quickButtons = nextBestOf === 5 ? BO5_SCORES : BO3_SCORES;
 
   const winnersRounds = [1, 2, 3, 4].map((r) =>
     matches.filter((m) => m.side === 'winners' && m.roundIndex === r)
@@ -74,6 +88,7 @@ export default function BracketView({
     const p2 = m.p2Id ? playersMap[m.p2Id] : null;
     const involvesUser = m.p1Id === userId || m.p2Id === userId;
     const isSkipped = m.status === 'skipped';
+    const bo = getMatchBestOf(m);
 
     return (
       <button
@@ -100,7 +115,9 @@ export default function BracketView({
       >
         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1">
           <span className="font-bold uppercase">{m.shortLabel}</span>
-          <span>{isSkipped ? 'Skip' : m.source === 'ranked-ocr' ? 'OCR' : '3v3'}</span>
+          <span className={bo === 5 ? 'text-amber-400 font-bold' : ''}>
+            {isSkipped ? 'Skip' : `BO${bo}`}
+          </span>
         </div>
 
         <div
@@ -164,7 +181,7 @@ export default function BracketView({
             {event.name} {tournament.seasonYear} &bull; Seed #{userSeed}/16
           </span>
           <span className="text-[11px] text-slate-400">
-            {event.location} &bull; ${event.prizePool.toLocaleString()}
+            BO3 until Winners Finals &bull; BO5 Finals
           </span>
         </div>
 
@@ -191,8 +208,17 @@ export default function BracketView({
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="text-[11px] font-bold uppercase text-amber-400">
-                  Up Next &bull; {nextUserMatch.roundName}
+                <div className="text-[11px] font-bold uppercase text-amber-400 flex items-center gap-2">
+                  <span>Up Next &bull; {nextUserMatch.roundName}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                      nextBestOf === 5
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                    }`}
+                  >
+                    BO{nextBestOf}
+                  </span>
                 </div>
                 <h3 className="text-xl font-black text-white flex items-center gap-2 mt-0.5">
                   <span>{opp.flag}</span>
@@ -210,13 +236,17 @@ export default function BracketView({
                 className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
-                Upload Screenshot (对战详情)
+                Live Tracker / Screenshot
               </button>
             </div>
 
-            {/* 1-Tap Quick Score Strip */}
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {QUICK_SCORES.map((btn) => (
+            {/* 1-Tap Quick Set Score Strip */}
+            <div
+              className={`grid gap-2 ${
+                nextBestOf === 5 ? 'grid-cols-3 sm:grid-cols-6' : 'grid-cols-2 sm:grid-cols-4'
+              }`}
+            >
+              {quickButtons.map((btn) => (
                 <button
                   key={btn.label}
                   type="button"
@@ -232,21 +262,20 @@ export default function BracketView({
               ))}
             </div>
             <p className="text-[11px] text-slate-500">
-              After you report your ranked match, all other players update automatically and your next fixture is generated.
+              Each Game is 3v3 (3 KOs = 1–0 in the {`BO${nextBestOf}`} set). Reporting updates every other AI match automatically.
             </p>
           </div>
         ) : null}
 
-        {/* Last Reported Match Pill */}
         {lastUserResult && !complete && (
           <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-slate-400">
-              Last match ({lastUserResult.roundName}):{' '}
+              Last set ({lastUserResult.roundName} BO{lastUserResult.bestOf}):{' '}
               <strong className={lastUserResult.won ? 'text-emerald-400' : 'text-rose-400'}>
                 {lastUserResult.won ? 'WIN' : 'LOSS'} {lastUserResult.userScore}–{lastUserResult.oppScore}
               </strong>{' '}
               vs {lastUserResult.oppTag}
-              {lastUserResult.source === 'ranked-ocr' ? ' (Screenshot OCR)' : ''}
+              {lastUserResult.source === 'ranked-ocr' ? ' (OCR)' : ''}
             </span>
           </div>
         )}
@@ -260,8 +289,9 @@ export default function BracketView({
         <div className="grid grid-cols-4 gap-3 min-w-[720px]">
           {winnersRounds.map((roundMatches, idx) => (
             <div key={idx} className="space-y-2.5">
-              <div className="text-[10px] font-bold uppercase text-slate-400 pb-1 border-b border-slate-800">
-                {roundMatches[0]?.roundName}
+              <div className="text-[10px] font-bold uppercase text-slate-400 pb-1 border-b border-slate-800 flex justify-between">
+                <span>{roundMatches[0]?.roundName}</span>
+                <span>BO{idx === 3 ? 5 : 3}</span>
               </div>
               <div className="space-y-2.5">{roundMatches.map(renderMatchCard)}</div>
             </div>
@@ -277,8 +307,9 @@ export default function BracketView({
         <div className="grid grid-cols-6 gap-2.5 min-w-[980px]">
           {losersRounds.map((roundMatches, idx) => (
             <div key={idx} className="space-y-2.5">
-              <div className="text-[10px] font-bold uppercase text-slate-400 pb-1 border-b border-slate-800 truncate">
-                {roundMatches[0]?.roundName}
+              <div className="text-[10px] font-bold uppercase text-slate-400 pb-1 border-b border-slate-800 flex justify-between">
+                <span className="truncate">{roundMatches[0]?.roundName}</span>
+                <span>BO{idx === 5 ? 5 : 3}</span>
               </div>
               <div className="space-y-2.5">{roundMatches.map(renderMatchCard)}</div>
             </div>
@@ -289,21 +320,21 @@ export default function BracketView({
       {/* Grand Finals */}
       <div className="bg-slate-900/60 border border-amber-500/30 rounded-2xl p-4">
         <h4 className="text-[11px] font-black uppercase tracking-widest text-amber-400 mb-3">
-          Grand Finals
+          Grand Finals (BO5)
         </h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
           {grandMatches.map(renderMatchCard)}
         </div>
       </div>
 
-      {/* Inspect Match Modal */}
+      {/* Inspect Completed Match Modal */}
       {inspectMatch && inspectMatch.p1Id && inspectMatch.p2Id && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-bold uppercase text-amber-400">
-                  {inspectMatch.roundName}
+                  {inspectMatch.roundName} &bull; BO{getMatchBestOf(inspectMatch)}
                 </div>
                 <div className="text-base font-black text-white">
                   {playersMap[inspectMatch.p1Id]?.tag} {inspectMatch.p1Score} – {inspectMatch.p2Score}{' '}
@@ -318,27 +349,19 @@ export default function BracketView({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {inspectMatch.rounds && inspectMatch.rounds.length > 0 && (
+            {inspectMatch.games && inspectMatch.games.length > 0 && (
               <div className="space-y-1.5">
-                {inspectMatch.rounds.map((r) => (
+                {inspectMatch.games.map((g) => (
                   <div
-                    key={r.round}
+                    key={g.gameNumber}
                     className="flex items-center justify-between text-xs bg-slate-950 px-3 py-2 rounded-lg"
                   >
-                    <span className="text-slate-300 truncate max-w-[38%]">
-                      {formatCharLabel(r.myChar)}
+                    <span className="font-bold text-slate-400">Game {g.gameNumber}</span>
+                    <span className="font-mono font-bold text-white">
+                      {g.p1KOs} – {g.p2KOs} KOs
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded font-black text-[10px] ${
-                        r.won
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      R{r.round} {r.won ? 'P1' : 'P2'}
-                    </span>
-                    <span className="text-slate-300 truncate max-w-[38%] text-right">
-                      {formatCharLabel(r.oppChar)}
+                    <span className="text-emerald-400 font-bold">
+                      {playersMap[g.winnerId]?.tag}
                     </span>
                   </div>
                 ))}

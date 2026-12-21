@@ -20,6 +20,7 @@ import {
   BracketMatch,
   CareerRecord,
   CareerState,
+  GameResult,
   ProPlayer,
   RankedMatchEntry,
   RoundDetail,
@@ -89,6 +90,7 @@ export default function CareerDashboard({
       userWon: boolean;
       userScore: number;
       oppScore: number;
+      games?: GameResult[];
       rounds?: RoundDetail[];
       source: 'ranked-ocr' | 'manual';
       note?: string;
@@ -96,6 +98,9 @@ export default function CareerDashboard({
   ) => {
     if (!career.activeTournament || !targetMatch.p1Id || !targetMatch.p2Id) return;
 
+    const matchBestOf: 3 | 5 =
+      targetMatch.bestOf ||
+      (['W4-1', 'L6-1', 'GF-1', 'GF-2'].includes(targetMatch.id) ? 5 : 3);
     const userIsP1 = targetMatch.p1Id === career.userPlayer.id;
     const oppId = userIsP1 ? targetMatch.p2Id : targetMatch.p1Id;
     const opp = playersMap[oppId];
@@ -111,6 +116,7 @@ export default function CareerDashboard({
       p1Score,
       p2Score,
       {
+        games: payload.games,
         rounds: payload.rounds,
         source: payload.source,
         note: payload.note,
@@ -144,6 +150,8 @@ export default function CareerDashboard({
       oppScore: payload.oppScore,
       won: payload.userWon,
       source: payload.source,
+      bestOf: matchBestOf,
+      games: payload.games,
       rounds: payload.rounds,
       note: payload.note,
     };
@@ -162,7 +170,9 @@ export default function CareerDashboard({
           oppTag: opp?.tag || 'Opponent',
           userScore: payload.userScore,
           oppScore: payload.oppScore,
+          bestOf: matchBestOf,
           won: payload.userWon,
+          games: payload.games,
           rounds: payload.rounds,
           source: payload.source,
         },
@@ -171,6 +181,56 @@ export default function CareerDashboard({
 
     setReportMatch(null);
   };
+
+  // Sync live match info (names, flags, BO3/BO5) to Android Companion APK broadcast scoreboard overlay
+  useEffect(() => {
+    const win = window as unknown as {
+      AndroidBridge?: {
+        updateMatchInfo?: (
+          userFlag: string,
+          userTag: string,
+          oppFlag: string,
+          oppTag: string,
+          roundName: string,
+          bestOf: number
+        ) => void;
+      };
+    };
+    if (!win.AndroidBridge?.updateMatchInfo) return;
+
+    if (!career.activeTournament) {
+      win.AndroidBridge.updateMatchInfo(
+        career.userPlayer.flag,
+        career.userPlayer.tag,
+        '🏆',
+        'No Active Match',
+        'Start Event',
+        3
+      );
+      return;
+    }
+
+    const nextMatch = findNextUserMatch(
+      career.activeTournament.matches,
+      career.userPlayer.id
+    );
+    if (nextMatch && nextMatch.status === 'ready' && nextMatch.p1Id && nextMatch.p2Id) {
+      const oppId =
+        nextMatch.p1Id === career.userPlayer.id ? nextMatch.p2Id : nextMatch.p1Id;
+      const opp = playersMap[oppId];
+      const bo =
+        nextMatch.bestOf ||
+        (['W4-1', 'L6-1', 'GF-1', 'GF-2'].includes(nextMatch.id) ? 5 : 3);
+      win.AndroidBridge.updateMatchInfo(
+        career.userPlayer.flag,
+        career.userPlayer.tag,
+        opp?.flag || '🌐',
+        opp?.tag || 'TBD',
+        nextMatch.roundName,
+        bo
+      );
+    }
+  }, [career.activeTournament, career.userPlayer, playersMap]);
 
   // Bridge for Android Companion APK Floating Overlay
   const bridgeRef = useRef<

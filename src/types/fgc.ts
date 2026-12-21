@@ -16,6 +16,14 @@ export interface RoundDetail {
   won: boolean;
 }
 
+export interface GameResult {
+  gameNumber: number;
+  p1KOs: number;
+  p2KOs: number;
+  winnerId: string;
+  rounds?: RoundDetail[];
+}
+
 export interface ProPlayer {
   id: string;
   tag: string;
@@ -39,6 +47,7 @@ export interface BracketMatch {
   shortLabel: string;
   side: BracketSide;
   roundIndex: number;
+  bestOf: 3 | 5;
   p1Id: string | null;
   p2Id: string | null;
   p1Score: number;
@@ -50,6 +59,7 @@ export interface BracketMatch {
   nextLoseMatchId: string | null;
   nextLoseSlot: 'p1' | 'p2' | null;
   status: 'pending' | 'ready' | 'completed' | 'skipped';
+  games?: GameResult[];
   rounds?: RoundDetail[];
   source?: 'ranked-ocr' | 'manual' | 'ai-sim';
   note?: string;
@@ -94,6 +104,8 @@ export interface RankedMatchEntry {
   oppScore: number;
   won: boolean;
   source: 'ranked-ocr' | 'manual';
+  bestOf?: 3 | 5;
+  games?: GameResult[];
   rounds?: RoundDetail[];
   note?: string;
 }
@@ -108,7 +120,9 @@ export interface ActiveTournament {
     oppTag: string;
     userScore: number;
     oppScore: number;
+    bestOf: 3 | 5;
     won: boolean;
+    games?: GameResult[];
     rounds?: RoundDetail[];
     source: 'ranked-ocr' | 'manual';
   };
