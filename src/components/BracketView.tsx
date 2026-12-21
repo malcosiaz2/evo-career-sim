@@ -10,6 +10,7 @@ import {
 } from '@/types/fgc';
 import {
   findNextUserMatch,
+  getEvoOverallPlacement,
   getTournamentChampionId,
   getUserPlacement,
   isTournamentComplete,
@@ -64,6 +65,14 @@ export default function BracketView({
   const championId = getTournamentChampionId(matches);
   const userPlacement = getUserPlacement(matches, userId);
   const userSeed = seededPlayers.findIndex((p) => p.id === userId) + 1;
+  const stage: 1 | 2 | 3 | 4 = tournament.stage || 4;
+  const overallInfo = getEvoOverallPlacement(stage, userPlacement.placement);
+  const stageLabels = [
+    { s: 1, name: 'R1 Pool (2,416)' },
+    { s: 2, name: 'R2 Pool (512)' },
+    { s: 3, name: 'R3 Pool (96)' },
+    { s: 4, name: 'Top 16 Finals' },
+  ];
 
   const oppId =
     nextUserMatch && nextUserMatch.status === 'ready'
@@ -173,15 +182,33 @@ export default function BracketView({
 
   return (
     <div className="space-y-4">
+      {/* 4-Stage EVO 2026 Progression Strip */}
+      <div className="grid grid-cols-4 gap-1.5">
+        {stageLabels.map((item) => (
+          <div
+            key={item.s}
+            className={`px-2 py-1.5 rounded-lg border text-center text-[10px] font-bold ${
+              item.s === stage
+                ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
+                : item.s < stage
+                ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-400'
+                : 'bg-slate-950/60 border-slate-800 text-slate-500'
+            }`}
+          >
+            {item.name}
+          </div>
+        ))}
+      </div>
+
       {/* UP NEXT Banner */}
       <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
             <Swords className="w-3.5 h-3.5" />
-            {event.name} {tournament.seasonYear} &bull; Seed #{userSeed}/16
+            {event.name} {tournament.seasonYear} &bull; {tournament.poolLabel || `Stage ${stage}`} &bull; Seed #{userSeed}/16
           </span>
           <span className="text-[11px] text-slate-400">
-            BO3 until Winners Finals &bull; BO5 Finals
+            {stage < 4 ? 'Top 4 advance to next pool stage' : 'BO3 until WF • BO5 Finals'}
           </span>
         </div>
 
@@ -189,11 +216,15 @@ export default function BracketView({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-xl font-black text-white flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-amber-400" />
-                Finished: <span className="text-amber-400">{userPlacement.label}</span>
+                <Trophy className={`w-5 h-5 ${overallInfo.qualifiedNext ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <span className={overallInfo.qualifiedNext ? 'text-emerald-400' : 'text-amber-400'}>
+                  {overallInfo.label}
+                </span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Champion: {championId ? `${playersMap[championId]?.flag} ${playersMap[championId]?.tag}` : 'TBD'}
+                {tournament.poolLabel} winner:{' '}
+                {championId ? `${playersMap[championId]?.flag} ${playersMap[championId]?.tag}` : 'TBD'}
+                {' '}&bull; Your pool finish: {userPlacement.label}
               </p>
             </div>
             <button
@@ -201,7 +232,9 @@ export default function BracketView({
               onClick={onFinishTournament}
               className="px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-black text-xs uppercase tracking-wider cursor-pointer"
             >
-              Finish &amp; Next Tournament →
+              {overallInfo.qualifiedNext
+                ? `Advance to Stage ${stage + 1} →`
+                : 'Finish & Next Tournament →'}
             </button>
           </div>
         ) : nextUserMatch && nextUserMatch.status === 'ready' && opp ? (

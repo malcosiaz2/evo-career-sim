@@ -12,14 +12,20 @@ import {
   calculatePayoutAndPoints,
   findNextUserMatch,
   generateDoubleElimBracket,
+  getEvoOverallPlacement,
   getTournamentChampionId,
   getUserPlacement,
 } from '@/lib/bracketEngine';
+import {
+  loadEvo2026Players,
+  pickOpponentsForStage,
+} from '@/lib/evoDatabase';
 import {
   ActiveTournament,
   BracketMatch,
   CareerRecord,
   CareerState,
+  EvoStage,
   GameResult,
   ProPlayer,
   RankedMatchEntry,
@@ -46,12 +52,24 @@ export default function CareerDashboard({
   const [reportMatch, setReportMatch] = useState<BracketMatch | null>(null);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showRosterModal, setShowRosterModal] = useState(false);
+  const [evoPlayers, setEvoPlayers] = useState<ProPlayer[]>([]);
+  const [loadingEvo, setLoadingEvo] = useState(true);
+  const [rankSearch, setRankSearch] = useState('');
+  const [rankFilter, setRankFilter] = useState<'all' | 'top24' | 'r3' | 'r2' | 'r1'>('all');
+
+  useEffect(() => {
+    loadEvo2026Players()
+      .then((list) => setEvoPlayers(list))
+      .catch(() => setEvoPlayers([]))
+      .finally(() => setLoadingEvo(false));
+  }, []);
 
   const currentEvent = SEASON_EVENTS[career.eventIndex];
 
   const allPros = useMemo(() => {
-    return [...LIQUIPEDIA_PROS, ...career.customPlayers];
-  }, [career.customPlayers]);
+    const base = evoPlayers.length > 0 ? evoPlayers : LIQUIPEDIA_PROS;
+    return [...career.customPlayers, ...base];
+  }, [evoPlayers, career.customPlayers]);
 
   const playersMap = useMemo(() => {
     const map: Record<string, ProPlayer> = {};
@@ -65,15 +83,18 @@ export default function CareerDashboard({
     return map;
   }, [career.activeTournament, career.userPlayer, allPros]);
 
-  const handleStartTournament = () => {
+  const startStageBracket = (stage: EvoStage) => {
+    const pool = pickOpponentsForStage(allPros, stage);
     const { matches, seededPlayers } = generateDoubleElimBracket(
-      allPros,
+      pool.opponents,
       career.userPlayer,
       career.proPoints
     );
     const active: ActiveTournament = {
       eventIndex: career.eventIndex,
       seasonYear: career.seasonYear,
+      stage,
+      poolLabel: pool.poolLabel,
       seededPlayers,
       matches,
     };
@@ -82,6 +103,10 @@ export default function CareerDashboard({
       activeTournament: active,
     });
     setActiveTab('bracket');
+  };
+
+  const handleStartTournament = () => {
+    startStageBracket(1); // Start in EVO 2026 Round 1 Pools (2,415 entrants!)
   };
 
   const applyUserResult = (
@@ -273,8 +298,17 @@ export default function CareerDashboard({
   const handleFinishTournament = () => {
     if (!career.activeTournament) return;
     const { matches, seasonYear } = career.activeTournament;
+    const stage: EvoStage = career.activeTournament.stage || 4;
     const finish = getUserPlacement(matches, career.userPlayer.id);
-    const { prize, points } = calculatePayoutAndPoints(finish.placement, currentEvent);
+    const overall = getEvoOverallPlacement(stage, finish.placement);
+
+    // If qualified Top 4 in R1/R2/R3 Pool, advance directly to the next EVO stage!
+    if (overall.qualifiedNext && stage < 4) {
+      startStageBracket((stage + 1) as EvoStage);
+      return;
+    }
+
+    const { prize, points } = calculatePayoutAndPoints(overall.placement, currentEvent);
     const champId = getTournamentChampionId(matches);
 
     const userMatches = matches.filter(
@@ -293,8 +327,8 @@ export default function CareerDashboard({
       eventId: currentEvent.id,
       eventName: currentEvent.name,
       seasonYear,
-      placement: finish.placement,
-      placementLabel: finish.label,
+      placement: overall.placement,
+      placementLabel: overall.label,
       prizeWon: prize,
       pointsEarned: points,
       wins,
@@ -465,7 +499,7 @@ export default function CareerDashboard({
                     {currentEvent.name} {career.seasonYear}
                   </h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    {currentEvent.location} &bull; 16-player Double Elimination &bull; 3v3 Hidden Ones
+                    {currentEvent.location} &bull; {allPros.length.toLocaleString()} entrants &bull; R1 Pool → R2 → R3 → Top 16 Finals
                   </p>
                 </div>
                 <button
@@ -653,14 +687,18 @@ export default function CareerDashboard({
           </div>
         )}
 
-        {/* TAB 3: GLOBAL RANKINGS */}
+        {/* TAB 3: GLOBAL RANKINGS (ALL 2,415 REAL EVO 2026 ENTRANTS) */}
         {activeTab === 'rankings' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-black text-white">Global Pro Tour Rankings</h2>
+                <h2 className="text-base font-black text-white">
+                  EVO 2026 Entrants &amp; Rankings ({leaderboard.length.toLocaleString()} players)
+                </h2>
                 <p className="text-xs text-slate-400">
-                  The Hidden Ones &bull; Seeding updates automatically each tournament
+                  {loadingEvo
+                    ? 'Loading all Round 1 Pool entrants from Liquipedia...'
+                    : 'All real Round 1 Pool entrants from Liquipedia EVO 2026 SF6'}
                 </p>
               </div>
               <button
@@ -673,33 +711,86 @@ export default function CareerDashboard({
               </button>
             </div>
 
-            <div className="space-y-2">
-              {leaderboard.map((p, idx) => (
-                <div
-                  key={p.id}
-                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs ${
-                    p.isUser
-                      ? 'bg-emerald-500/15 border-emerald-500/60 text-white font-bold'
-                      : 'bg-slate-950/70 border-slate-800 text-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-mono text-slate-500 w-6">#{idx + 1}</span>
-                    <span className="text-base">{p.flag}</span>
-                    <div className="min-w-0">
-                      <div className="truncate font-bold">{p.tag}</div>
-                      <div className="text-[10px] text-slate-400 truncate">
-                        {p.team} &bull;{' '}
-                        {p.teamChars.map((c) => formatCharLabel(c).split(' · ')[0]).join(' / ')}
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={rankSearch}
+                onChange={(e) => setRankSearch(e.target.value)}
+                placeholder="Search any of the 2,415 players (e.g. Shigematsu, MenaRD, Tokido, Pool A113)..."
+                className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              />
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'top24', label: 'Top 24' },
+                    { id: 'r3', label: 'R3' },
+                    { id: 'r2', label: 'R2' },
+                    { id: 'r1', label: 'R1' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setRankFilter(f.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      rankFilter === f.id
+                        ? 'bg-emerald-600/25 border-emerald-500 text-emerald-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1">
+              {leaderboard
+                .map((p, idx) => ({ p, rank: idx + 1 }))
+                .filter(({ p }) => {
+                  const q = rankSearch.trim().toLowerCase();
+                  const matchesQ =
+                    !q ||
+                    p.tag.toLowerCase().includes(q) ||
+                    p.team.toLowerCase().includes(q) ||
+                    p.country.toLowerCase().includes(q);
+                  if (!matchesQ) return false;
+                  if (rankFilter === 'top24') return p.rating >= 91;
+                  if (rankFilter === 'r3') return p.rating >= 83 && p.rating < 91;
+                  if (rankFilter === 'r2') return p.rating >= 73 && p.rating < 83;
+                  if (rankFilter === 'r1') return p.rating < 73;
+                  return true;
+                })
+                .slice(0, 80)
+                .map(({ p, rank }) => (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs ${
+                      p.isUser
+                        ? 'bg-emerald-500/15 border-emerald-500/60 text-white font-bold'
+                        : 'bg-slate-950/70 border-slate-800 text-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono text-slate-500 w-9 shrink-0">#{rank}</span>
+                      <span className="text-base shrink-0">{p.flag}</span>
+                      <div className="min-w-0">
+                        <div className="truncate font-bold">{p.tag}</div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {p.team} &bull; OVR {p.rating} &bull; {p.evoHistory}
+                        </div>
                       </div>
                     </div>
+                    <span className="font-mono font-bold text-cyan-400 shrink-0 ml-2">
+                      {p.points} pts
+                    </span>
                   </div>
-                  <span className="font-mono font-bold text-cyan-400 shrink-0 ml-2">
-                    {p.points} pts
-                  </span>
-                </div>
-              ))}
+                ))}
             </div>
+            <p className="text-[10px] text-slate-500 text-center">
+              Showing top 80 matching players — use search or stage filters to browse all {leaderboard.length.toLocaleString()} entrants.
+            </p>
           </div>
         )}
       </main>

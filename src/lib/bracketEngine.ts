@@ -591,3 +591,40 @@ export function calculatePayoutAndPoints(
     points: Math.round((basePoints[placement] ?? 15) * event.pointsMultiplier),
   };
 }
+
+/**
+ * Computes overall EVO 2026 placement label out of 2,416 entrants based on
+ * which stage (R1 Pool / R2 Pool / R3 Pool / Top 16 Finals) the player finished in.
+ */
+export function getEvoOverallPlacement(
+  stage: 1 | 2 | 3 | 4,
+  poolPlacement: number
+): { placement: number; label: string; qualifiedNext: boolean } {
+  if (stage === 1) {
+    if (poolPlacement <= 4) {
+      return { placement: 512, label: 'Qualified → Round 2 Pools (Top 512)', qualifiedNext: true };
+    }
+    const overall = poolPlacement <= 6 ? 769 : poolPlacement <= 8 ? 1025 : 1537;
+    return { placement: overall, label: `${overall}th / 2,416 (R1 Pool)`, qualifiedNext: false };
+  }
+  if (stage === 2) {
+    if (poolPlacement <= 4) {
+      return { placement: 96, label: 'Qualified → Round 3 Pools (Top 96)', qualifiedNext: true };
+    }
+    const overall = poolPlacement <= 6 ? 129 : poolPlacement <= 8 ? 193 : 257;
+    return { placement: overall, label: `${overall}th / 2,416 (R2 Pool)`, qualifiedNext: false };
+  }
+  if (stage === 3) {
+    if (poolPlacement <= 4) {
+      return { placement: 16, label: 'Qualified → Top 16 Finals!', qualifiedNext: true };
+    }
+    const overall = poolPlacement <= 6 ? 25 : poolPlacement <= 8 ? 33 : 49;
+    return { placement: overall, label: `${overall}th / 2,416 (R3 Pool)`, qualifiedNext: false };
+  }
+  // Stage 4: Top 16 Finals
+  const label =
+    poolPlacement === 1
+      ? '1st / 2,416 (EVO Champion!)'
+      : `${poolPlacement}th / 2,416`;
+  return { placement: poolPlacement, label, qualifiedNext: false };
+}

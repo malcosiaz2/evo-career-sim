@@ -110,9 +110,13 @@ export interface RankedMatchEntry {
   note?: string;
 }
 
+export type EvoStage = 1 | 2 | 3 | 4;
+
 export interface ActiveTournament {
   eventIndex: number;
   seasonYear: number;
+  stage: EvoStage; // 1=R1 Pool (2,416), 2=R2 Pool (512), 3=R3 Pool (96), 4=Top 16 Finals
+  poolLabel: string;
   seededPlayers: ProPlayer[];
   matches: BracketMatch[];
   lastUserResult?: {
