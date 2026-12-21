@@ -122,6 +122,89 @@ export default function CareerDashboard({
     void startStageBracket(1); // Start in EVO 2026 Round 1 Pools (2,416 players!)
   };
 
+  const pushBridgeMatchInfo = (
+    matchesList: BracketMatch[] | null,
+    user: ProPlayer,
+    map: Record<string, ProPlayer>
+  ) => {
+    const win = window as unknown as {
+      AndroidBridge?: {
+        updateMatchInfo?: (
+          userFlag: string,
+          userTag: string,
+          oppFlag: string,
+          oppTag: string,
+          roundName: string,
+          bestOf: number
+        ) => void;
+      };
+    };
+
+    if (!matchesList) {
+      const info = {
+        userFlag: user.flag,
+        userTag: user.tag,
+        oppFlag: '🏆',
+        oppTag: 'No Match',
+        roundName: 'Start Event',
+        bestOf: 3,
+      };
+      win.AndroidBridge?.updateMatchInfo?.(
+        info.userFlag,
+        info.userTag,
+        info.oppFlag,
+        info.oppTag,
+        info.roundName,
+        info.bestOf
+      );
+      return info;
+    }
+
+    const nextMatch = findNextUserMatch(matchesList, user.id);
+    if (nextMatch && nextMatch.status === 'ready' && nextMatch.p1Id && nextMatch.p2Id) {
+      const oppId = nextMatch.p1Id === user.id ? nextMatch.p2Id : nextMatch.p1Id;
+      const opp = map[oppId];
+      const bo =
+        nextMatch.bestOf ||
+        (['W4-1', 'L6-1', 'GF-1', 'GF-2'].includes(nextMatch.id) ? 5 : 3);
+      const info = {
+        userFlag: user.flag,
+        userTag: user.tag,
+        oppFlag: opp?.flag || '🌐',
+        oppTag: opp?.tag || 'TBD',
+        roundName: nextMatch.roundName,
+        bestOf: bo,
+      };
+      win.AndroidBridge?.updateMatchInfo?.(
+        info.userFlag,
+        info.userTag,
+        info.oppFlag,
+        info.oppTag,
+        info.roundName,
+        info.bestOf
+      );
+      return info;
+    }
+
+    const info = {
+      userFlag: user.flag,
+      userTag: user.tag,
+      oppFlag: '🏁',
+      oppTag: 'Event Done',
+      roundName: 'Finished',
+      bestOf: 3,
+    };
+    win.AndroidBridge?.updateMatchInfo?.(
+      info.userFlag,
+      info.userTag,
+      info.oppFlag,
+      info.oppTag,
+      info.roundName,
+      info.bestOf
+    );
+    return info;
+  };
+
   const applyUserResult = (
     targetMatch: BracketMatch,
     payload: {
@@ -134,7 +217,7 @@ export default function CareerDashboard({
       note?: string;
     }
   ) => {
-    if (!career.activeTournament || !targetMatch.p1Id || !targetMatch.p2Id) return;
+    if (!career.activeTournament || !targetMatch.p1Id || !targetMatch.p2Id) return null;
 
     const matchBestOf: 3 | 5 =
       targetMatch.bestOf ||
@@ -218,70 +301,30 @@ export default function CareerDashboard({
     });
 
     setReportMatch(null);
+    return pushBridgeMatchInfo(updatedMatches, career.userPlayer, playersMap);
   };
 
-  // Sync live match info (names, flags, BO3/BO5) to Android Companion APK broadcast scoreboard overlay
+  // Sync live match info whenever state updates
   useEffect(() => {
-    const win = window as unknown as {
-      AndroidBridge?: {
-        updateMatchInfo?: (
-          userFlag: string,
-          userTag: string,
-          oppFlag: string,
-          oppTag: string,
-          roundName: string,
-          bestOf: number
-        ) => void;
-      };
-    };
-    if (!win.AndroidBridge?.updateMatchInfo) return;
-
-    if (!career.activeTournament) {
-      win.AndroidBridge.updateMatchInfo(
-        career.userPlayer.flag,
-        career.userPlayer.tag,
-        '🏆',
-        'No Active Match',
-        'Start Event',
-        3
-      );
-      return;
-    }
-
-    const nextMatch = findNextUserMatch(
-      career.activeTournament.matches,
-      career.userPlayer.id
+    pushBridgeMatchInfo(
+      career.activeTournament ? career.activeTournament.matches : null,
+      career.userPlayer,
+      playersMap
     );
-    if (nextMatch && nextMatch.status === 'ready' && nextMatch.p1Id && nextMatch.p2Id) {
-      const oppId =
-        nextMatch.p1Id === career.userPlayer.id ? nextMatch.p2Id : nextMatch.p1Id;
-      const opp = playersMap[oppId];
-      const bo =
-        nextMatch.bestOf ||
-        (['W4-1', 'L6-1', 'GF-1', 'GF-2'].includes(nextMatch.id) ? 5 : 3);
-      win.AndroidBridge.updateMatchInfo(
-        career.userPlayer.flag,
-        career.userPlayer.tag,
-        opp?.flag || '🌐',
-        opp?.tag || 'TBD',
-        nextMatch.roundName,
-        bo
-      );
-    }
   }, [career.activeTournament, career.userPlayer, playersMap]);
 
-  // Bridge for Android Companion APK Floating Overlay
+  // Bridge for Android Companion APK Floating Overlay (returns next opponent synchronously!)
   const bridgeRef = useRef<
-    ((userWon: boolean, userScore: number, oppScore: number, note?: string) => boolean) | null
+    ((userWon: boolean, userScore: number, oppScore: number, note?: string) => string) | null
   >(null);
   bridgeRef.current = (userWon, userScore, oppScore, note) => {
-    if (!career.activeTournament) return false;
+    if (!career.activeTournament) return JSON.stringify({ ok: false });
     const nextMatch = findNextUserMatch(
       career.activeTournament.matches,
       career.userPlayer.id
     );
-    if (!nextMatch || nextMatch.status !== 'ready') return false;
-    applyUserResult(nextMatch, {
+    if (!nextMatch || nextMatch.status !== 'ready') return JSON.stringify({ ok: false });
+    const nextInfo = applyUserResult(nextMatch, {
       userWon,
       userScore,
       oppScore,
@@ -289,7 +332,7 @@ export default function CareerDashboard({
       note,
     });
     setActiveTab('bracket');
-    return true;
+    return JSON.stringify({ ok: true, ...(nextInfo || {}) });
   };
 
   useEffect(() => {
@@ -299,10 +342,12 @@ export default function CareerDashboard({
         userScore: number,
         oppScore: number,
         note?: string
-      ) => boolean;
+      ) => string;
     };
     win.__evoReportMatch = (userWon, userScore, oppScore, note) =>
-      bridgeRef.current ? bridgeRef.current(userWon, userScore, oppScore, note) : false;
+      bridgeRef.current
+        ? bridgeRef.current(userWon, userScore, oppScore, note)
+        : JSON.stringify({ ok: false });
     return () => {
       delete win.__evoReportMatch;
     };
