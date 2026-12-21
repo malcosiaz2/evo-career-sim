@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { formatCharLabel } from '@/data/hiddenOnesData';
 import {
   analyzeHiddenOnesScreenshot,
+  analyzeRoundEndScreenshot,
   ParsedMatchScreenshot,
 } from '@/lib/hiddenOnesOcr';
 import { BracketMatch, ProPlayer, RoundDetail } from '@/types/fgc';
@@ -43,6 +44,7 @@ export default function ReportMatchModal({
   onClose,
 }: ReportMatchModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const roundFileInputRef = useRef<HTMLInputElement | null>(null);
   const [userScore, setUserScore] = useState(3);
   const [oppScore, setOppScore] = useState(1);
   const [note, setNote] = useState('');
@@ -50,6 +52,71 @@ export default function ReportMatchModal({
   const [scanning, setScanning] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedMatchScreenshot | null>(null);
+  const [liveRounds, setLiveRounds] = useState<RoundDetail[]>([]);
+
+  const liveWins = liveRounds.filter((r) => r.won).length;
+  const liveLosses = liveRounds.filter((r) => !r.won).length;
+
+  const pushLiveRound = (won: boolean, roundNum?: number) => {
+    setLiveRounds((prev) => {
+      const w = prev.filter((r) => r.won).length;
+      const l = prev.filter((r) => !r.won).length;
+      if (w >= 3 || l >= 3) return prev;
+      const nextRound = roundNum ?? prev.length + 1;
+      const myIdx = Math.min(2, l);
+      const oppIdx = Math.min(2, w);
+      const next: RoundDetail[] = [
+        ...prev,
+        {
+          round: nextRound,
+          myChar: userPlayer.teamChars[myIdx],
+          oppChar: opponent.teamChars[oppIdx],
+          won,
+        },
+      ];
+      const nextW = next.filter((r) => r.won).length;
+      const nextL = next.filter((r) => !r.won).length;
+      setUserScore(nextW);
+      setOppScore(nextL);
+      if (nextW === 3 || nextL === 3) {
+        onSubmit({
+          userWon: nextW === 3,
+          userScore: nextW,
+          oppScore: nextL,
+          rounds: next,
+          source: 'ranked-ocr',
+          note: note.trim() || `Live 3v3 tracker (${nextW}-${nextL})`,
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleRoundFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result !== 'string') return;
+      const dataUrl = reader.result;
+      setPreviewUrl(dataUrl);
+      setScanning(true);
+      try {
+        const res = await analyzeRoundEndScreenshot(dataUrl, (m) => setStatusMsg(m));
+        const label = res.won ? 'WIN (orange / 胜)' : 'LOSS (gray / 败)';
+        setStatusMsg(
+          `Detected ${res.roundNumber ? `Round ${res.roundNumber}` : 'Round'} — ${label}`
+        );
+        pushLiveRound(res.won, res.roundNumber ?? undefined);
+      } catch {
+        setStatusMsg('Could not scan round screenshot — tap +W / +L below.');
+      } finally {
+        setScanning(false);
+        e.target.value = '';
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -132,6 +199,76 @@ export default function ReportMatchModal({
         </div>
 
         <form onSubmit={handleConfirm} className="p-5 space-y-5">
+          {/* Live Per-KO 3v3 Round Tracker */}
+          <div className="bg-slate-950 border border-emerald-500/30 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                Live Round Tracker (Auto-finishes at 3)
+              </div>
+              <div className="font-mono text-sm font-black text-white">
+                {liveWins} – {liveLosses}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => pushLiveRound(true)}
+                className="py-2 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/50 text-amber-200 text-xs font-black cursor-pointer"
+              >
+                + Round Win (橙/胜)
+              </button>
+              <button
+                type="button"
+                onClick={() => pushLiveRound(false)}
+                className="py-2 rounded-xl bg-slate-700/40 hover:bg-slate-700/60 border border-slate-500/50 text-slate-200 text-xs font-black cursor-pointer"
+              >
+                + Round Loss (灰/败)
+              </button>
+              <button
+                type="button"
+                disabled={liveRounds.length === 0}
+                onClick={() => setLiveRounds((prev) => prev.slice(0, -1))}
+                className="py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-400 text-xs font-bold cursor-pointer disabled:opacity-40"
+              >
+                Undo
+              </button>
+            </div>
+
+            <input
+              ref={roundFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleRoundFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={() => roundFileInputRef.current?.click()}
+              className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Upload Single Round Screenshot (第X局 · 胜/败)
+            </button>
+
+            {liveRounds.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {liveRounds.map((r, i) => (
+                  <span
+                    key={i}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      r.won
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-slate-700/40 text-slate-300 border border-slate-600/40'
+                    }`}
+                  >
+                    R{r.round} {r.won ? '胜' : '败'}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Screenshot Upload (Chinese OCR tuned for 对战详情) */}
           <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
             <input

@@ -76,6 +76,82 @@ function extractCharsInOrder(text: string): string[] {
 }
 
 /**
+ * Checks the bottom-right edge glow (x: 0.80..1.00, y: 0.95..1.00) of an in-match
+ * "The Hidden Ones" round-end screenshot:
+ * - Win (`第X局 · 胜`): bright orange/amber glow along the bottom-right edge
+ * - Loss (`第X局 · 败`): cool gray / low saturation
+ */
+export function detectRoundGlowColor(img: HTMLImageElement): 'orange' | 'gray' {
+  const sx = Math.floor(img.naturalWidth * 0.80);
+  const sy = Math.floor(img.naturalHeight * 0.95);
+  const sw = Math.max(1, Math.floor(img.naturalWidth * 0.20));
+  const sh = Math.max(1, Math.floor(img.naturalHeight * 0.05));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = sw;
+  canvas.height = sh;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return 'gray';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+  const data = ctx.getImageData(0, 0, sw, sh).data;
+  let orangePixels = 0;
+  const totalPixels = Math.max(1, data.length / 4);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    if (r >= 150 && r - b >= 75 && g >= 40 && g <= 185) {
+      orangePixels++;
+    }
+  }
+
+  return orangePixels / totalPixels >= 0.08 ? 'orange' : 'gray';
+}
+
+export interface ParsedRoundScreenshot {
+  roundNumber: number | null;
+  won: boolean;
+  glow: 'orange' | 'gray';
+  rawText: string;
+}
+
+/**
+ * Parses an in-match "The Hidden Ones" KO screenshot (`第 1 局 · 胜` with orange glow
+ * or `第 1 局 · 败` with gray edge).
+ */
+export async function analyzeRoundEndScreenshot(
+  imageDataUrl: string,
+  onProgress?: (msg: string) => void
+): Promise<ParsedRoundScreenshot> {
+  onProgress?.('Checking round glow (orange = win, gray = loss)...');
+  const img = await loadImage(imageDataUrl);
+  const glow = detectRoundGlowColor(img);
+
+  const badgeUrl = preprocessRegionToDataUrl(img, 0.78, 0.78, 0.21, 0.20, 2.5);
+  onProgress?.('Reading 第X局 · 胜/败 badge...');
+  const { createWorker } = await import('tesseract.js');
+  const worker = await createWorker('chi_sim');
+  try {
+    const res = await worker.recognize(badgeUrl);
+    const rawText = res.data.text || '';
+    const roundMatch = rawText.match(/第?\s*([1-5])\s*局/);
+    const roundNumber = roundMatch ? Number(roundMatch[1]) : null;
+    const hasWin = rawText.includes('胜');
+    const hasLoss = rawText.includes('败');
+
+    let won = glow === 'orange';
+    if (hasWin && !hasLoss) won = true;
+    else if (hasLoss && !hasWin) won = false;
+
+    return { roundNumber, won, glow, rawText };
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/**
  * Parses a "The Hidden Ones" Chinese Match Details (`对战详情`) screenshot:
  * - Header center: verdict (`惜败` / `落败` / `胜利` / `得胜`)
  * - Center column rows (`第一回`..`第五回`): each row says `得胜` (left win) or `落败` (left loss)
