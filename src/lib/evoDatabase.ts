@@ -127,6 +127,7 @@ export function pickOpponentsForStage(
     addAll(pickRandom(s2, 2));
     addAll(pickRandom(s3, 1));
     addAll(pickRandom(s1, 15));
+    addAll(pickRandom(allEvoPlayers, 15));
     return { opponents: Array.from(chosen.values()).slice(0, 15), poolLabel };
   }
 
@@ -136,6 +137,7 @@ export function pickOpponentsForStage(
     addAll(pickRandom(s4, 1));
     addAll(pickRandom(s3, 4));
     addAll(pickRandom(s2, 15));
+    addAll(pickRandom(allEvoPlayers, 15));
     return { opponents: Array.from(chosen.values()).slice(0, 15), poolLabel };
   }
 
@@ -144,11 +146,13 @@ export function pickOpponentsForStage(
     const poolLabel = `R3 Pool ${r3Pools[Math.floor(Math.random() * r3Pools.length)]}`;
     addAll(pickRandom(s4, 4));
     addAll(pickRandom(s3, 15));
+    addAll(pickRandom(allEvoPlayers, 15));
     return { opponents: Array.from(chosen.values()).slice(0, 15), poolLabel };
   }
 
   // Stage 4: Top 16 Finals Bracket (Arena Stage)
   addAll(pickRandom(s4, 15));
   addAll(pickRandom(s3, 15));
+  addAll(pickRandom(allEvoPlayers, 15));
   return { opponents: Array.from(chosen.values()).slice(0, 15), poolLabel: 'Top 16 Finals' };
 }

@@ -83,8 +83,20 @@ export default function CareerDashboard({
     return map;
   }, [career.activeTournament, career.userPlayer, allPros]);
 
-  const startStageBracket = (stage: EvoStage) => {
-    const pool = pickOpponentsForStage(allPros, stage);
+  const startStageBracket = async (stage: EvoStage) => {
+    let sourcePool = allPros;
+    if (evoPlayers.length === 0) {
+      try {
+        const loaded = await loadEvo2026Players();
+        if (loaded.length > 0) {
+          setEvoPlayers(loaded);
+          sourcePool = [...career.customPlayers, ...loaded];
+        }
+      } catch {
+        // Fallback to LIQUIPEDIA_PROS already in sourcePool
+      }
+    }
+    const pool = pickOpponentsForStage(sourcePool, stage);
     const { matches, seededPlayers } = generateDoubleElimBracket(
       pool.opponents,
       career.userPlayer,
@@ -106,7 +118,7 @@ export default function CareerDashboard({
   };
 
   const handleStartTournament = () => {
-    startStageBracket(1); // Start in EVO 2026 Round 1 Pools (2,415 entrants!)
+    void startStageBracket(1); // Start in EVO 2026 Round 1 Pools (2,416 players!)
   };
 
   const applyUserResult = (
@@ -304,7 +316,7 @@ export default function CareerDashboard({
 
     // If qualified Top 4 in R1/R2/R3 Pool, advance directly to the next EVO stage!
     if (overall.qualifiedNext && stage < 4) {
-      startStageBracket((stage + 1) as EvoStage);
+      void startStageBracket((stage + 1) as EvoStage);
       return;
     }
 
