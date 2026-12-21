@@ -73,7 +73,7 @@ export const SEASON_EVENTS: TournamentEvent[] = [
     tier: 'Regional',
     location: 'Ho Chi Minh City, VN',
     prizePool: 10000,
-    entrantsCount: 512,
+    entrantsCount: 2416,
     pointsMultiplier: 1,
   },
   {
@@ -82,7 +82,7 @@ export const SEASON_EVENTS: TournamentEvent[] = [
     tier: 'Major',
     location: 'Shanghai, China',
     prizePool: 25000,
-    entrantsCount: 1420,
+    entrantsCount: 2416,
     pointsMultiplier: 1.4,
   },
   {
@@ -91,7 +91,7 @@ export const SEASON_EVENTS: TournamentEvent[] = [
     tier: 'Premier',
     location: 'Tokyo, Japan',
     prizePool: 40000,
-    entrantsCount: 2890,
+    entrantsCount: 2416,
     pointsMultiplier: 1.8,
   },
   {
@@ -100,7 +100,7 @@ export const SEASON_EVENTS: TournamentEvent[] = [
     tier: 'EVO',
     location: 'Las Vegas, NV',
     prizePool: 75000,
-    entrantsCount: 4242,
+    entrantsCount: 2416,
     pointsMultiplier: 2.5,
   },
 ];

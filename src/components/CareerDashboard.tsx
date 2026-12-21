@@ -466,7 +466,9 @@ export default function CareerDashboard({
                   }`}
                 >
                   <div className="truncate">{ev.name}</div>
-                  <div className="text-[9px] opacity-75">{ev.tier}</div>
+                  <div className="text-[9px] opacity-75">
+                    {ev.tier} &bull; {ev.entrantsCount.toLocaleString()}
+                  </div>
                 </div>
               ))}
             </div>
@@ -499,7 +501,7 @@ export default function CareerDashboard({
                     {currentEvent.name} {career.seasonYear}
                   </h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    {currentEvent.location} &bull; {allPros.length.toLocaleString()} entrants &bull; R1 Pool → R2 → R3 → Top 16 Finals
+                    {currentEvent.location} &bull; {Math.max(currentEvent.entrantsCount, leaderboard.length).toLocaleString()} players (2,415 pros + You) &bull; R1 Pool → R2 → R3 → Top 16 Finals
                   </p>
                 </div>
                 <button
